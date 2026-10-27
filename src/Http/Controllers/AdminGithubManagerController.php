@@ -287,6 +287,91 @@ class AdminGithubManagerController extends Controller
     }
 
     /**
+     * Batch update all or selected tracked extensions safely and sequentially.
+     */
+    public function updateAll(Request $request): JsonResponse
+    {
+        if ($authError = $this->authorizeAdmin($request)) {
+            return $authError;
+        }
+
+        // Optional list of specific tracked IDs to update
+        $targetIds = $request->input('ids');
+        $query = DB::table('ext_github_repos');
+        if (!empty($targetIds) && is_array($targetIds)) {
+            $query->whereIn('id', array_map('intval', $targetIds));
+        } else {
+            // By default, update all that have an update available
+            $query->where('status', 'update_available')
+                  ->orWhereRaw('current_commit != latest_commit');
+        }
+
+        $pending = $query->get();
+        if ($pending->isEmpty()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'No extensions currently require an update.',
+                'total' => 0,
+                'updated' => [],
+                'failed' => [],
+            ]);
+        }
+
+        $updated = [];
+        $failed = [];
+
+        foreach ($pending as $tracked) {
+            try {
+                $parsed = $this->github->parseRepo($tracked->repo_name);
+                $branch = $tracked->branch ?: 'main';
+
+                $result = $this->deployer->deploy(
+                    $parsed['owner'],
+                    $parsed['repo'],
+                    $branch,
+                    'batch_update'
+                );
+
+                $updated[] = [
+                    'id' => $tracked->id,
+                    'extension_id' => $result['extension_id'],
+                    'extension_name' => $result['extension_name'],
+                    'version' => $result['version'] ?? '',
+                    'commit' => substr($result['commit'] ?? '', 0, 7),
+                ];
+            } catch (Exception $e) {
+                $failed[] = [
+                    'id' => $tracked->id,
+                    'extension_id' => $tracked->extension_id,
+                    'extension_name' => $tracked->extension_name,
+                    'error' => $e->getMessage(),
+                ];
+            }
+        }
+
+        // Final application cache refresh after entire batch
+        try {
+            \Illuminate\Support\Facades\Artisan::call('view:clear');
+            \Illuminate\Support\Facades\Artisan::call('cache:clear');
+            \Illuminate\Support\Facades\Artisan::call('route:clear');
+            \Illuminate\Support\Facades\Artisan::call('config:clear');
+        } catch (\Throwable $e) {}
+
+        return response()->json([
+            'success' => count($failed) === 0,
+            'message' => sprintf(
+                'Batch update complete: %d updated, %d failed out of %d total.',
+                count($updated),
+                count($failed),
+                $pending->count()
+            ),
+            'total' => $pending->count(),
+            'updated' => $updated,
+            'failed' => $failed,
+        ]);
+    }
+
+    /**
      * Check for updates across all tracked repositories.
      */
     public function checkAllUpdates(Request $request): JsonResponse

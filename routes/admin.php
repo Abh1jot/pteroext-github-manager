@@ -9,6 +9,7 @@ Route::post('/test-connection', [AdminGithubManagerController::class, 'testConne
 Route::post('/detect-repo', [AdminGithubManagerController::class, 'detectRepo']);
 Route::post('/install-repo', [AdminGithubManagerController::class, 'installRepo']);
 Route::post('/update-repo/{id}', [AdminGithubManagerController::class, 'updateRepo']);
+Route::post('/update-all', [AdminGithubManagerController::class, 'updateAll']);
 Route::post('/check-updates', [AdminGithubManagerController::class, 'checkAllUpdates']);
 Route::post('/link-existing', [AdminGithubManagerController::class, 'linkExisting']);
 Route::delete('/unlink-repo/{id}', [AdminGithubManagerController::class, 'unlinkRepo']);

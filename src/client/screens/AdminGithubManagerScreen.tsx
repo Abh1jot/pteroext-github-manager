@@ -88,6 +88,8 @@ export default function AdminGithubManagerScreen() {
     // Action states
     const [checkingUpdates, setCheckingUpdates] = useState(false);
     const [updatingId, setUpdatingId] = useState<string | null>(null);
+    const [updatingAll, setUpdatingAll] = useState(false);
+    const [batchProgress, setBatchProgress] = useState<{ current: number; total: number; currentName: string }>({ current: 0, total: 0, currentName: '' });
 
     // Install Tab State
     const [installRepoInput, setInstallRepoInput] = useState('');
@@ -233,6 +235,93 @@ export default function AdminGithubManagerScreen() {
         } finally {
             setUpdatingId(null);
         }
+    };
+
+    // Safe sequential batch update of all extensions with updates available
+    const handleUpdateAllExtensions = async () => {
+        const toUpdate = extensions.filter(e => e.has_update && e.repo_id);
+        if (toUpdate.length === 0) {
+            toast.info('No extensions currently have updates pending.');
+            return;
+        }
+
+        const confirmed = window.confirm(
+            `Safe Batch Update: Are you sure you want to update all ${toUpdate.length} extensions sequentially?\n\nThis will download the latest commits, execute database migrations, touch public assets, and flush panel caches cleanly one by one.`
+        );
+        if (!confirmed) return;
+
+        setUpdatingAll(true);
+        setBatchProgress({ current: 0, total: toUpdate.length, currentName: 'Initializing...' });
+
+        let successCount = 0;
+        let failCount = 0;
+        const failedNames: string[] = [];
+        const logs: string[] = [
+            `[${new Date().toLocaleTimeString()}] Starting sequential batch update of ${toUpdate.length} extensions...`,
+            '--------------------------------------------------------------------------------',
+        ];
+
+        for (let i = 0; i < toUpdate.length; i++) {
+            const ext = toUpdate[i];
+            setBatchProgress({ current: i + 1, total: toUpdate.length, currentName: ext.name });
+            setUpdatingId(ext.id);
+
+            try {
+                let res = await fetch(`/api/admin/extensions/github-extension-manager/update-repo/${ext.repo_id}`, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': getCsrfToken(),
+                    },
+                });
+
+                if (res.status === 404) {
+                    res = await fetch(`/api/admin/extensions/github-manager/update-repo/${ext.repo_id}`, {
+                        method: 'POST',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': getCsrfToken(),
+                        },
+                    });
+                }
+
+                const data = await res.json().catch(() => ({ success: false, error: 'Malformed response from server' }));
+                if (res.ok && data.success) {
+                    successCount++;
+                    const sha = data.deployment?.commit ? data.deployment.commit.slice(0, 7) : 'latest';
+                    logs.push(`✓ [${i + 1}/${toUpdate.length}] ${ext.name} (commit: ${sha}) -> Successfully updated!`);
+                } else {
+                    failCount++;
+                    failedNames.push(ext.name);
+                    logs.push(`✗ [${i + 1}/${toUpdate.length}] ${ext.name} -> Failed: ${data.error || 'HTTP ' + res.status}`);
+                }
+            } catch (err: any) {
+                failCount++;
+                failedNames.push(ext.name);
+                logs.push(`✗ [${i + 1}/${toUpdate.length}] ${ext.name} -> Error: ${err.message || 'Network error'}`);
+            }
+        }
+
+        logs.push('--------------------------------------------------------------------------------');
+        logs.push(`[${new Date().toLocaleTimeString()}] Batch update completed: ${successCount} succeeded, ${failCount} failed.`);
+
+        setUpdatingId(null);
+        setUpdatingAll(false);
+        setBatchProgress({ current: 0, total: 0, currentName: '' });
+
+        await fetchDashboard();
+
+        if (failCount === 0) {
+            toast.success(`🎉 All ${successCount} extensions were successfully updated!`);
+        } else {
+            toast.warning(`Batch completed: ${successCount} updated, ${failCount} failed (${failedNames.join(', ')}).`);
+        }
+
+        setConsoleTitle(`Batch Update Report (${successCount}/${toUpdate.length} Succeeded)`);
+        setConsoleOutput(logs.join('\n'));
+        setConsoleModalOpen(true);
     };
 
     // Toggle Auto Deploy
@@ -578,10 +667,42 @@ export default function AdminGithubManagerScreen() {
                         </button>
                     )}
 
+                    {updatesCount > 0 && (
+                        <button
+                            className="pgh-btn"
+                            onClick={handleUpdateAllExtensions}
+                            disabled={updatingAll || checkingUpdates}
+                            style={{
+                                background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                                color: '#ffffff',
+                                border: 'none',
+                                fontWeight: 600,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                boxShadow: '0 0 15px rgba(16, 185, 129, 0.35)',
+                            }}
+                        >
+                            {updatingAll ? (
+                                <>
+                                    <span className="pgh-spinner" style={{ width: 14, height: 14 }} />
+                                    <span>Updating ({batchProgress.current}/{batchProgress.total})...</span>
+                                </>
+                            ) : (
+                                <>
+                                    <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                                    </svg>
+                                    <span>Update All ({updatesCount})</span>
+                                </>
+                            )}
+                        </button>
+                    )}
+
                     <button
                         className="pgh-btn pgh-btn-primary"
                         onClick={handleCheckAllUpdates}
-                        disabled={checkingUpdates}
+                        disabled={checkingUpdates || updatingAll}
                     >
                         {checkingUpdates ? <span className="pgh-spinner" /> : (
                             <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -736,165 +857,228 @@ export default function AdminGithubManagerScreen() {
                             </button>
                         </div>
                     ) : (
-                        <div className="pgh-ext-grid">
-                            {extensions.map((ext) => {
-                                const isUpdating = updatingId === ext.id;
-                                return (
-                                    <div
-                                        key={ext.id}
-                                        className={`pgh-ext-card ${ext.has_update ? 'has-update-glow' : ''}`}
-                                    >
-                                        <div>
-                                            <div className="pgh-ext-top">
-                                                <div className="pgh-ext-icon">
-                                                    <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                                                    </svg>
-                                                </div>
-                                                <div className="pgh-ext-meta">
-                                                    <div className="pgh-ext-name-row">
-                                                        <h3 className="pgh-ext-name">{ext.name}</h3>
-                                                        <span className="pgh-badge pgh-badge-muted">v{ext.version}</span>
-                                                        <span className={`pgh-badge ${ext.is_enabled !== false ? 'pgh-badge-green' : 'pgh-badge-amber'}`}>
-                                                            {ext.is_enabled !== false ? 'Active' : 'Disabled'}
-                                                        </span>
-                                                        {ext.is_tracked ? (
-                                                            <span className="pgh-badge pgh-badge-blue">
-                                                                <svg width="10" height="10" fill="currentColor" viewBox="0 0 24 24">
-                                                                    <path fillRule="evenodd" clipRule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
-                                                                </svg>
-                                                                Tracked
-                                                            </span>
-                                                        ) : (
-                                                            <span className="pgh-badge pgh-badge-muted">Local Only</span>
-                                                        )}
-                                                    </div>
-                                                    <p className="pgh-ext-desc">{ext.description || 'No description provided.'}</p>
-                                                </div>
-                                            </div>
-
-                                            {ext.is_tracked ? (
-                                                <div className="pgh-tracking-box">
-                                                    <div className="pgh-tracking-row">
-                                                        <span style={{ color: 'var(--pgh-text-dim)' }}>Repository:</span>
-                                                        <a
-                                                            href={`https://github.com/${ext.repo_name}`}
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            className="pgh-repo-link"
-                                                        >
-                                                            {ext.is_private && (
-                                                                <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                                                                </svg>
-                                                            )}
-                                                            {ext.repo_name}
-                                                            <span className="pgh-badge pgh-badge-muted" style={{ fontSize: 10 }}>{ext.branch || 'main'}</span>
-                                                        </a>
-                                                    </div>
-
-                                                    <div className="pgh-tracking-row">
-                                                        <span style={{ color: 'var(--pgh-text-dim)' }}>Installed Commit:</span>
-                                                        <span className="pgh-commit-snippet">
-                                                            {ext.current_commit ? ext.current_commit.substring(0, 7) : 'Unknown'}
-                                                        </span>
-                                                    </div>
-
-                                                    {ext.has_update && (
-                                                        <div className="pgh-update-callout">
-                                                            <div>
-                                                                <p style={{ margin: 0, fontWeight: 700, color: '#f59e0b', fontSize: 12 }}>
-                                                                    Update Available! ({ext.latest_commit?.substring(0, 7)})
-                                                                </p>
-                                                                <p style={{ margin: '2px 0 0 0', color: 'var(--pgh-text-muted)', fontSize: 11 }}>
-                                                                    {ext.latest_commit_message ? ext.latest_commit_message.substring(0, 60) : 'New commits upstream.'}
-                                                                </p>
-                                                            </div>
-                                                            <button
-                                                                className="pgh-btn pgh-btn-primary pgh-btn-sm"
-                                                                onClick={() => handleUpdateExtension(ext)}
-                                                                disabled={isUpdating}
-                                                            >
-                                                                {isUpdating ? <span className="pgh-spinner" /> : 'Update Now'}
-                                                            </button>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            ) : (
-                                                <div className="pgh-tracking-box" style={{ textAlign: 'center', padding: '12px' }}>
-                                                    <p style={{ margin: '0 0 8px 0', color: 'var(--pgh-text-dim)', fontSize: 12 }}>
-                                                        This extension is installed on the panel but not linked to a GitHub repository.
-                                                    </p>
-                                                    <button
-                                                        className="pgh-btn pgh-btn-secondary pgh-btn-sm"
-                                                        onClick={() => {
-                                                            setLinkTargetExt(ext);
-                                                            setLinkModalOpen(true);
-                                                        }}
-                                                    >
-                                                        <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                                                        </svg>
-                                                        Link to GitHub Repository
-                                                    </button>
-                                                </div>
-                                            )}
+                        <>
+                            {updatesCount > 0 && (
+                                <div className="pgh-batch-banner">
+                                    <div className="pgh-batch-banner-left">
+                                        <div className="pgh-batch-icon">
+                                            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                                            </svg>
                                         </div>
-
-                                        <div className="pgh-ext-actions">
-                                            {ext.is_tracked ? (
-                                                <div className="pgh-switch-wrap">
-                                                    <label className="pgh-switch">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={Boolean(ext.auto_deploy)}
-                                                            onChange={() => handleToggleAutoDeploy(ext)}
-                                                        />
-                                                        <span className="pgh-slider" />
-                                                    </label>
-                                                    <span>Auto-Deploy on Push</span>
-                                                </div>
-                                            ) : (
-                                                <div style={{ fontSize: 11, color: 'var(--pgh-text-dim)' }}>
-                                                    Panel Extension
+                                        <div>
+                                            <div className="pgh-batch-title-row">
+                                                <h4 className="pgh-batch-title">
+                                                    {updatesCount} Extension {updatesCount === 1 ? 'Update' : 'Updates'} Available
+                                                </h4>
+                                                <span className="pgh-batch-tag">
+                                                    Ready to Deploy
+                                                </span>
+                                            </div>
+                                            <p className="pgh-batch-desc">
+                                                {updatingAll 
+                                                    ? `Safely updating (${batchProgress.current}/${batchProgress.total}): ${batchProgress.currentName}...`
+                                                    : `There are ${updatesCount} extensions with pending upstream commits. You can safely deploy all of them sequentially in one click.`
+                                                }
+                                            </p>
+                                            {updatingAll && (
+                                                <div className="pgh-batch-progress-bar">
+                                                    <div
+                                                        className="pgh-batch-progress-fill"
+                                                        style={{ width: `${batchProgress.total > 0 ? (batchProgress.current / batchProgress.total) * 100 : 0}%` }}
+                                                    />
                                                 </div>
                                             )}
-
-                                            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                                                <button
-                                                    className={`pgh-btn pgh-btn-sm ${ext.is_enabled !== false ? 'pgh-btn-secondary' : 'pgh-btn-primary'}`}
-                                                    onClick={() => handleToggleExtension(ext)}
-                                                    disabled={togglingId === ext.id}
-                                                    title={ext.is_enabled !== false ? 'Disable extension in panel' : 'Enable extension in panel'}
-                                                >
-                                                    {togglingId === ext.id ? <span className="pgh-spinner" /> : (ext.is_enabled !== false ? 'Disable' : 'Enable')}
-                                                </button>
-
-                                                {ext.is_tracked && (
-                                                    <>
-                                                        <button
-                                                            className="pgh-btn pgh-btn-secondary pgh-btn-sm"
-                                                            onClick={() => handleUpdateExtension(ext)}
-                                                            disabled={isUpdating}
-                                                            title="Pull and reinstall latest commit"
-                                                        >
-                                                            {isUpdating ? <span className="pgh-spinner" /> : 'Pull'}
-                                                        </button>
-                                                        <button
-                                                            className="pgh-btn pgh-btn-danger pgh-btn-sm"
-                                                            onClick={() => handleUnlink(ext)}
-                                                            title="Stop tracking this repo"
-                                                        >
-                                                            Unlink
-                                                        </button>
-                                                    </>
-                                                )}
-                                            </div>
                                         </div>
                                     </div>
-                                );
-                            })}
-                        </div>
+
+                                    <div>
+                                        <button
+                                            className="pgh-btn-batch-update"
+                                            onClick={handleUpdateAllExtensions}
+                                            disabled={updatingAll || checkingUpdates}
+                                        >
+                                            {updatingAll ? (
+                                                <>
+                                                    <span className="pgh-spinner" style={{ width: 14, height: 14 }} />
+                                                    <span>Updating ({batchProgress.current}/{batchProgress.total})...</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                                                    </svg>
+                                                    <span>Update All ({updatesCount}) Safely</span>
+                                                </>
+                                            )}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="pgh-ext-grid">
+                                {extensions.map((ext) => {
+                                    const isUpdating = updatingId === ext.id;
+                                    return (
+                                        <div
+                                            key={ext.id}
+                                            className={`pgh-ext-card ${ext.has_update ? 'has-update-glow' : ''}`}
+                                        >
+                                            <div>
+                                                <div className="pgh-ext-top">
+                                                    <div className="pgh-ext-icon">
+                                                        <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                                                        </svg>
+                                                    </div>
+                                                    <div className="pgh-ext-meta">
+                                                        <div className="pgh-ext-name-row">
+                                                            <h3 className="pgh-ext-name">{ext.name}</h3>
+                                                            <span className="pgh-badge pgh-badge-muted">v{ext.version}</span>
+                                                            <span className={`pgh-badge ${ext.is_enabled !== false ? 'pgh-badge-green' : 'pgh-badge-amber'}`}>
+                                                                {ext.is_enabled !== false ? 'Active' : 'Disabled'}
+                                                            </span>
+                                                            {ext.is_tracked ? (
+                                                                <span className="pgh-badge pgh-badge-blue">
+                                                                    <svg width="10" height="10" fill="currentColor" viewBox="0 0 24 24">
+                                                                        <path fillRule="evenodd" clipRule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+                                                                    </svg>
+                                                                    Tracked
+                                                                </span>
+                                                            ) : (
+                                                                <span className="pgh-badge pgh-badge-muted">Local Only</span>
+                                                            )}
+                                                        </div>
+                                                        <p className="pgh-ext-desc">{ext.description || 'No description provided.'}</p>
+                                                    </div>
+                                                </div>
+
+                                                {ext.is_tracked ? (
+                                                    <div className="pgh-tracking-box">
+                                                        <div className="pgh-tracking-row">
+                                                            <span style={{ color: 'var(--pgh-text-dim)' }}>Repository:</span>
+                                                            <a
+                                                                href={`https://github.com/${ext.repo_name}`}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="pgh-repo-link"
+                                                            >
+                                                                {ext.is_private && (
+                                                                    <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                                                                    </svg>
+                                                                )}
+                                                                {ext.repo_name}
+                                                                <span className="pgh-badge pgh-badge-muted" style={{ fontSize: 10 }}>{ext.branch || 'main'}</span>
+                                                            </a>
+                                                        </div>
+
+                                                        <div className="pgh-tracking-row">
+                                                            <span style={{ color: 'var(--pgh-text-dim)' }}>Installed Commit:</span>
+                                                            <span className="pgh-commit-snippet">
+                                                                {ext.current_commit ? ext.current_commit.substring(0, 7) : 'Unknown'}
+                                                            </span>
+                                                        </div>
+
+                                                        {ext.has_update && (
+                                                            <div className="pgh-update-callout">
+                                                                <div>
+                                                                    <p style={{ margin: 0, fontWeight: 700, color: '#f59e0b', fontSize: 12 }}>
+                                                                        Update Available! ({ext.latest_commit?.substring(0, 7)})
+                                                                    </p>
+                                                                    <p style={{ margin: '2px 0 0 0', color: 'var(--pgh-text-muted)', fontSize: 11 }}>
+                                                                        {ext.latest_commit_message ? ext.latest_commit_message.substring(0, 60) : 'New commits upstream.'}
+                                                                    </p>
+                                                                </div>
+                                                                <button
+                                                                    className="pgh-btn pgh-btn-primary pgh-btn-sm"
+                                                                    onClick={() => handleUpdateExtension(ext)}
+                                                                    disabled={isUpdating || updatingAll}
+                                                                >
+                                                                    {isUpdating ? <span className="pgh-spinner" /> : 'Update Now'}
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <div className="pgh-tracking-box" style={{ textAlign: 'center', padding: '12px' }}>
+                                                        <p style={{ margin: '0 0 8px 0', color: 'var(--pgh-text-dim)', fontSize: 12 }}>
+                                                            This extension is installed on the panel but not linked to a GitHub repository.
+                                                        </p>
+                                                        <button
+                                                            className="pgh-btn pgh-btn-secondary pgh-btn-sm"
+                                                            onClick={() => {
+                                                                setLinkTargetExt(ext);
+                                                                setLinkModalOpen(true);
+                                                            }}
+                                                            disabled={updatingAll}
+                                                        >
+                                                            <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                                                            </svg>
+                                                            Link to GitHub Repository
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            <div className="pgh-ext-actions">
+                                                {ext.is_tracked ? (
+                                                    <div className="pgh-switch-wrap">
+                                                        <label className="pgh-switch">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={Boolean(ext.auto_deploy)}
+                                                                onChange={() => handleToggleAutoDeploy(ext)}
+                                                                disabled={updatingAll}
+                                                            />
+                                                            <span className="pgh-slider" />
+                                                        </label>
+                                                        <span>Auto-Deploy on Push</span>
+                                                    </div>
+                                                ) : (
+                                                    <div style={{ fontSize: 11, color: 'var(--pgh-text-dim)' }}>
+                                                        Panel Extension
+                                                    </div>
+                                                )}
+
+                                                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                                    <button
+                                                        className={`pgh-btn pgh-btn-sm ${ext.is_enabled !== false ? 'pgh-btn-secondary' : 'pgh-btn-primary'}`}
+                                                        onClick={() => handleToggleExtension(ext)}
+                                                        disabled={togglingId === ext.id || updatingAll}
+                                                        title={ext.is_enabled !== false ? 'Disable extension in panel' : 'Enable extension in panel'}
+                                                    >
+                                                        {togglingId === ext.id ? <span className="pgh-spinner" /> : (ext.is_enabled !== false ? 'Disable' : 'Enable')}
+                                                    </button>
+
+                                                    {ext.is_tracked && (
+                                                        <>
+                                                            <button
+                                                                className="pgh-btn pgh-btn-secondary pgh-btn-sm"
+                                                                onClick={() => handleUpdateExtension(ext)}
+                                                                disabled={isUpdating || updatingAll}
+                                                                title="Pull and reinstall latest commit"
+                                                            >
+                                                                {isUpdating ? <span className="pgh-spinner" /> : 'Pull'}
+                                                            </button>
+                                                            <button
+                                                                className="pgh-btn pgh-btn-danger pgh-btn-sm"
+                                                                onClick={() => handleUnlink(ext)}
+                                                                disabled={updatingAll}
+                                                                title="Stop tracking this repo"
+                                                            >
+                                                                Unlink
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </>
                     )}
                 </div>
             )}

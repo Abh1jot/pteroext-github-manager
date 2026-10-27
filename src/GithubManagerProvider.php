@@ -7,6 +7,7 @@ use Pterodactyl\Services\Extensions\ExtensionSettingDefinition;
 use Pterodactyl\Services\Extensions\ExtensionSettingsDefinition;
 use Illuminate\Support\Facades\Route;
 use GithubManager\Http\Controllers\GithubWebhookController;
+use GithubManager\Http\Controllers\AdminGithubManagerController;
 
 class GithubManagerProvider extends ExtensionProvider
 {
@@ -18,6 +19,7 @@ class GithubManagerProvider extends ExtensionProvider
         $this->registerApiRoutes();
         $this->loadExtensionMigrations();
         $this->registerWebhookRoutes();
+        $this->registerAdminFallbackRoutes();
 
         $this->registerPermissions('GitHub Extension Hub', [
             'manage' => 'Manage GitHub repositories, configure tokens, 1-click install extensions, and manage auto-deploy webhooks',
@@ -56,4 +58,32 @@ class GithubManagerProvider extends ExtensionProvider
                 Route::post('/github', [GithubWebhookController::class, 'handle']);
             });
     }
+
+    /**
+     * Explicit fallback registration for admin API routes across standard and custom prefixes.
+     */
+    protected function registerAdminFallbackRoutes(): void
+    {
+        $routes = function () {
+            Route::get('/dashboard', [AdminGithubManagerController::class, 'getDashboard']);
+            Route::post('/settings', [AdminGithubManagerController::class, 'saveSettings']);
+            Route::post('/test-connection', [AdminGithubManagerController::class, 'testConnection']);
+            Route::post('/detect-repo', [AdminGithubManagerController::class, 'detectRepo']);
+            Route::post('/install-repo', [AdminGithubManagerController::class, 'installRepo']);
+            Route::post('/update-repo/{id}', [AdminGithubManagerController::class, 'updateRepo']);
+            Route::post('/update-all', [AdminGithubManagerController::class, 'updateAll']);
+            Route::post('/check-updates', [AdminGithubManagerController::class, 'checkAllUpdates']);
+            Route::post('/link-existing', [AdminGithubManagerController::class, 'linkExisting']);
+            Route::delete('/unlink-repo/{id}', [AdminGithubManagerController::class, 'unlinkRepo']);
+            Route::post('/toggle-auto-deploy/{id}', [AdminGithubManagerController::class, 'toggleAutoDeploy']);
+            Route::get('/scan-github', [AdminGithubManagerController::class, 'scanGithub']);
+            Route::post('/toggle-extension/{id}', [AdminGithubManagerController::class, 'toggleExtensionState']);
+            Route::get('/logs', [AdminGithubManagerController::class, 'getLogs']);
+            Route::delete('/logs', [AdminGithubManagerController::class, 'clearLogs']);
+        };
+
+        Route::middleware(['web'])->prefix('api/admin/extensions/github-extension-manager')->group($routes);
+        Route::middleware(['web'])->prefix('api/admin/extensions/github-manager')->group($routes);
+    }
 }
+
