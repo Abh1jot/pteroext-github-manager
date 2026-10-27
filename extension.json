@@ -5,8 +5,7 @@
     "version": "1.0.0",
     "description": "Centrally manage, auto-detect, 1-click install, and continuously auto-deploy Pterodactyl extensions directly from public and private GitHub repositories with PAT authorization and webhooks.",
     "author": "Azion",
-    "category": "Management",
-    "icon": "GitBranch",
+    "icon": "git-branch",
     "requires": {
         "sdk": ">=2.0.0-beta.5 <3.0",
         "php": ">=8.2"
