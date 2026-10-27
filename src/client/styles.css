@@ -1,24 +1,27 @@
 /* Pterodactyl GitHub Extension Hub Styles */
 :root {
-    --pgh-bg: #0f1218;
-    --pgh-card: #161b22;
-    --pgh-card-hover: #1c222c;
-    --pgh-card-inner: #0d1117;
-    --pgh-border: rgba(255, 255, 255, 0.08);
-    --pgh-border-hover: rgba(255, 255, 255, 0.18);
-    --pgh-primary: #38bdf8;
-    --pgh-primary-hover: #0284c7;
+    --pgh-bg: transparent;
+    --pgh-card: var(--card, rgba(255, 255, 255, 0.04));
+    --pgh-card-hover: color-mix(in srgb, var(--card, rgba(255, 255, 255, 0.04)) 88%, var(--foreground, #ffffff) 12%);
+    --pgh-card-inner: var(--muted, rgba(255, 255, 255, 0.03));
+    --pgh-border: var(--border, rgba(255, 255, 255, 0.08));
+    --pgh-border-hover: color-mix(in srgb, var(--border, rgba(255, 255, 255, 0.08)) 80%, var(--foreground, #ffffff) 20%);
+    --pgh-primary: var(--primary, #3b82f6);
+    --pgh-primary-hover: color-mix(in srgb, var(--primary, #3b82f6) 85%, #ffffff 15%);
+    --pgh-primary-foreground: var(--primary-foreground, #ffffff);
+    --pgh-secondary: var(--secondary, rgba(255, 255, 255, 0.08));
+    --pgh-secondary-foreground: var(--secondary-foreground, var(--foreground, #f1f5f9));
     --pgh-success: #10b981;
     --pgh-success-bg: rgba(16, 185, 129, 0.12);
     --pgh-warning: #f59e0b;
     --pgh-warning-bg: rgba(245, 158, 11, 0.12);
-    --pgh-danger: #ef4444;
+    --pgh-danger: var(--destructive, #ef4444);
     --pgh-danger-bg: rgba(239, 68, 68, 0.12);
-    --pgh-purple: #a855f7;
+    --pgh-purple: var(--accent, #a855f7);
     --pgh-purple-bg: rgba(168, 85, 247, 0.12);
-    --pgh-text: #f1f5f9;
-    --pgh-text-muted: #94a3b8;
-    --pgh-text-dim: #64748b;
+    --pgh-text: var(--foreground, #f1f5f9);
+    --pgh-text-muted: var(--muted-foreground, #94a3b8);
+    --pgh-text-dim: color-mix(in srgb, var(--muted-foreground, #94a3b8) 75%, transparent);
 }
 
 .pgh-container {
@@ -27,6 +30,7 @@
     margin: 0 auto;
     color: var(--pgh-text);
     font-family: inherit;
+    background: transparent;
 }
 
 /* Header */
@@ -48,18 +52,20 @@
 .pgh-icon-badge {
     width: 48px;
     height: 48px;
-    border-radius: 12px;
-    background: linear-gradient(135deg, #2563eb, #7c3aed);
+    border-radius: var(--radiusBox, var(--radius, 12px));
+    background: color-mix(in srgb, var(--pgh-primary) 18%, transparent);
+    color: var(--pgh-primary);
+    border: 1px solid color-mix(in srgb, var(--pgh-primary) 35%, transparent);
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--pgh-primary) 20%, transparent);
 }
 
 .pgh-icon-badge svg {
     width: 26px;
     height: 26px;
-    color: #ffffff;
+    color: var(--pgh-primary);
 }
 
 .pgh-title {
@@ -432,13 +438,15 @@
 }
 
 .pgh-btn-primary {
-    background: linear-gradient(135deg, #0284c7, #2563eb);
-    color: #ffffff;
-    box-shadow: 0 2px 8px rgba(2, 132, 199, 0.3);
+    background: var(--pgh-primary);
+    color: var(--pgh-primary-foreground);
+    border: 1px solid transparent;
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--pgh-primary) 30%, transparent);
 }
 
 .pgh-btn-primary:hover:not(:disabled) {
-    background: linear-gradient(135deg, #0369a1, #1d4ed8);
+    background: var(--pgh-primary-hover);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--pgh-primary) 45%, transparent);
     transform: translateY(-1px);
 }
 
@@ -707,15 +715,16 @@ input:checked + .pgh-slider:before {
 .pgh-batch-banner {
     margin-bottom: 22px;
     padding: 16px 20px;
-    border-radius: 12px;
-    background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(16, 185, 129, 0.1) 100%);
-    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: var(--radiusBox, var(--radius, 12px));
+    background: color-mix(in srgb, var(--pgh-primary) 8%, var(--pgh-card));
+    border: 1px solid color-mix(in srgb, var(--pgh-primary) 25%, var(--pgh-border));
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 16px;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+    backdrop-filter: blur(12px);
 }
 
 .pgh-batch-banner-left {
@@ -729,13 +738,13 @@ input:checked + .pgh-slider:before {
 .pgh-batch-icon {
     width: 44px;
     height: 44px;
-    border-radius: 10px;
-    background: rgba(245, 158, 11, 0.2);
-    border: 1px solid rgba(245, 158, 11, 0.4);
+    border-radius: var(--radiusInput, var(--radius, 10px));
+    background: color-mix(in srgb, var(--pgh-primary) 15%, transparent);
+    border: 1px solid color-mix(in srgb, var(--pgh-primary) 30%, transparent);
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #f59e0b;
+    color: var(--pgh-primary);
     flex-shrink: 0;
 }
 
@@ -750,7 +759,7 @@ input:checked + .pgh-slider:before {
     margin: 0;
     font-size: 15px;
     font-weight: 700;
-    color: #ffffff;
+    color: var(--pgh-text);
 }
 
 .pgh-batch-tag {
@@ -758,9 +767,9 @@ input:checked + .pgh-slider:before {
     border-radius: 9999px;
     font-size: 11px;
     font-weight: 600;
-    background: rgba(245, 158, 11, 0.25);
-    color: #fbbf24;
-    border: 1px solid rgba(245, 158, 11, 0.4);
+    background: color-mix(in srgb, var(--pgh-primary) 15%, transparent);
+    color: var(--pgh-primary);
+    border: 1px solid color-mix(in srgb, var(--pgh-primary) 30%, transparent);
 }
 
 .pgh-batch-desc {
@@ -781,29 +790,29 @@ input:checked + .pgh-slider:before {
 
 .pgh-batch-progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, #f59e0b, #10b981);
+    background: var(--pgh-primary);
     transition: width 0.3s ease;
 }
 
 .pgh-btn-batch-update {
-    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-    border: 1px solid #10b981;
-    color: #ffffff;
+    background: var(--pgh-primary);
+    border: 1px solid transparent;
+    color: var(--pgh-primary-foreground);
     padding: 9px 18px;
     font-weight: 600;
     font-size: 13px;
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    border-radius: 8px;
-    box-shadow: 0 0 15px rgba(16, 185, 129, 0.35);
+    border-radius: var(--radiusInput, var(--radius, 8px));
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--pgh-primary) 30%, transparent);
     cursor: pointer;
     transition: all 0.2s ease;
 }
 
 .pgh-btn-batch-update:hover:not(:disabled) {
-    background: linear-gradient(135deg, #059669 0%, #047857 100%);
-    box-shadow: 0 0 20px rgba(16, 185, 129, 0.5);
+    background: var(--pgh-primary-hover);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--pgh-primary) 45%, transparent);
     transform: translateY(-1px);
 }
 

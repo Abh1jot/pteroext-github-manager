@@ -673,14 +673,14 @@ export default function AdminGithubManagerScreen() {
                             onClick={handleUpdateAllExtensions}
                             disabled={updatingAll || checkingUpdates}
                             style={{
-                                background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                                color: '#ffffff',
+                                background: 'var(--pgh-primary, #3b82f6)',
+                                color: 'var(--pgh-primary-foreground, #ffffff)',
                                 border: 'none',
                                 fontWeight: 600,
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '8px',
-                                boxShadow: '0 0 15px rgba(16, 185, 129, 0.35)',
+                                boxShadow: '0 2px 10px color-mix(in srgb, var(--pgh-primary, #3b82f6) 30%, transparent)',
                             }}
                         >
                             {updatingAll ? (

@@ -3,7 +3,7 @@ import { toast as s, definePterodactylExtension as tt } from "@pterodactyl/sdk";
 import { jsx as e, jsxs as n, Fragment as T } from "react/jsx-runtime";
 import { useState as i, useEffect as nt } from "react";
 function at() {
-  const S = typeof window < "u" && (window.PterodactylUser?.root_admin === !0 || window.PterodactylUser?.root_admin === 1 || window.PterodactylUser?.admin === !0 || window.store?.getState?.()?.user?.data?.rootAdmin === !0), [h, p] = i("installed"), [Le, X] = i(!0), [k, j] = i([]), [J, q] = i([]), [o, M] = i(null), [je, U] = i(!1), [Ee, Y] = i(""), [Q, Z] = i(""), [W, ee] = i(""), [E, te] = i(!1), [$e, $] = i(null), [d, ne] = i(!1), [m, B] = i({ current: 0, total: 0, currentName: "" }), [x, I] = i(""), [D, ae] = i("main"), [ie, Pe] = i(!0), [se, le] = i(!1), [u, G] = i(null), [P, re] = i(!1), [F, oe] = i(!1), [z, Re] = i([]), [V, ce] = i(""), [K, Oe] = i(!1), [de, He] = i("main"), [he, pe] = i(!1), [ge, me] = i(!1), [Me, w] = i(!1), [Ue, A] = i(""), [We, _] = i(""), [Be, L] = i(!1), [R, Ie] = i(null), [O, ue] = i(""), [be, De] = i("main"), [fe, Ge] = i(!0), [ye, ve] = i(!1), [Fe, Ne] = i(!1), [ze, ke] = i(!1), r = () => {
+  const S = typeof window < "u" && (window.PterodactylUser?.root_admin === !0 || window.PterodactylUser?.root_admin === 1 || window.PterodactylUser?.admin === !0 || window.store?.getState?.()?.user?.data?.rootAdmin === !0), [h, p] = i("installed"), [Le, X] = i(!0), [k, j] = i([]), [J, q] = i([]), [o, M] = i(null), [je, U] = i(!1), [Ee, Y] = i(""), [Q, Z] = i(""), [W, ee] = i(""), [E, te] = i(!1), [$e, $] = i(null), [d, ne] = i(!1), [m, B] = i({ current: 0, total: 0, currentName: "" }), [x, I] = i(""), [D, ae] = i("main"), [ie, Pe] = i(!0), [se, re] = i(!1), [u, G] = i(null), [P, le] = i(!1), [F, oe] = i(!1), [z, Re] = i([]), [V, ce] = i(""), [K, Oe] = i(!1), [de, He] = i("main"), [he, pe] = i(!1), [ge, me] = i(!1), [Me, w] = i(!1), [Ue, A] = i(""), [We, _] = i(""), [Be, L] = i(!1), [R, Ie] = i(null), [O, ue] = i(""), [be, De] = i("main"), [fe, Ge] = i(!0), [ye, ve] = i(!1), [Fe, Ne] = i(!1), [ze, ke] = i(!1), l = () => {
     if (typeof document > "u") return "";
     const t = document.querySelector('meta[name="csrf-token"]');
     if (t) return t.getAttribute("content") || "";
@@ -15,7 +15,7 @@ function at() {
       const t = await fetch("/api/admin/extensions/github-extension-manager/dashboard", {
         headers: {
           Accept: "application/json",
-          "X-CSRF-TOKEN": r()
+          "X-CSRF-TOKEN": l()
         }
       });
       if (t.ok) {
@@ -23,11 +23,11 @@ function at() {
         j(a.extensions || []), q(a.recent_logs || []), U(a.github_configured || !1), M(a.github_user || null), Y(a.masked_pat || ""), Z(a.webhook_url || ""), ee(a.webhook_secret || "");
       } else if (t.status === 404) {
         const a = await fetch("/api/admin/extensions/github-manager/dashboard", {
-          headers: { Accept: "application/json", "X-CSRF-TOKEN": r() }
+          headers: { Accept: "application/json", "X-CSRF-TOKEN": l() }
         });
         if (a.ok) {
-          const l = await a.json();
-          j(l.extensions || []), q(l.recent_logs || []), U(l.github_configured || !1), M(l.github_user || null), Y(l.masked_pat || ""), Z(l.webhook_url || ""), ee(l.webhook_secret || "");
+          const r = await a.json();
+          j(r.extensions || []), q(r.recent_logs || []), U(r.github_configured || !1), M(r.github_user || null), Y(r.masked_pat || ""), Z(r.webhook_url || ""), ee(r.webhook_secret || "");
         }
       }
     } catch (t) {
@@ -47,7 +47,7 @@ function at() {
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "X-CSRF-TOKEN": r()
+          "X-CSRF-TOKEN": l()
         }
       })).json();
       a.success ? (s.success(`Check complete! Found ${a.updates_found} update(s) across ${a.total_checked} tracked repositories.`), y()) : s.error(a.error || "Failed to check updates.");
@@ -60,15 +60,15 @@ function at() {
     if (t.repo_id)
       try {
         $(t.id);
-        const l = await (await fetch(`/api/admin/extensions/github-extension-manager/update-repo/${t.repo_id}`, {
+        const r = await (await fetch(`/api/admin/extensions/github-extension-manager/update-repo/${t.repo_id}`, {
           method: "POST",
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": r()
+            "X-CSRF-TOKEN": l()
           }
         })).json();
-        l.success ? (s.success(`Extension '${t.name}' updated successfully!`), l.deployment?.output && (A(`Deployment Output: ${t.name}`), _(l.deployment.output), w(!0)), y()) : s.error(l.error || "Update failed.");
+        r.success ? (s.success(`Extension '${t.name}' updated successfully!`), r.deployment?.output && (A(`Deployment Output: ${t.name}`), _(r.deployment.output), w(!0)), y()) : s.error(r.error || "Update failed.");
       } catch (a) {
         s.error(a.message || "Network error while updating extension.");
       } finally {
@@ -86,7 +86,7 @@ function at() {
 This will download the latest commits, execute database migrations, touch public assets, and flush panel caches cleanly one by one.`
     )) return;
     ne(!0), B({ current: 0, total: t.length, currentName: "Initializing..." });
-    let l = 0, c = 0;
+    let r = 0, c = 0;
     const v = [], b = [
       `[${(/* @__PURE__ */ new Date()).toLocaleTimeString()}] Starting sequential batch update of ${t.length} extensions...`,
       "--------------------------------------------------------------------------------"
@@ -100,7 +100,7 @@ This will download the latest commits, execute database migrations, touch public
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": r()
+            "X-CSRF-TOKEN": l()
           }
         });
         C.status === 404 && (C = await fetch(`/api/admin/extensions/github-manager/update-repo/${N.repo_id}`, {
@@ -108,12 +108,12 @@ This will download the latest commits, execute database migrations, touch public
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": r()
+            "X-CSRF-TOKEN": l()
           }
         }));
         const H = await C.json().catch(() => ({ success: !1, error: "Malformed response from server" }));
         if (C.ok && H.success) {
-          l++;
+          r++;
           const et = H.deployment?.commit ? H.deployment.commit.slice(0, 7) : "latest";
           b.push(`✓ [${f + 1}/${t.length}] ${N.name} (commit: ${et}) -> Successfully updated!`);
         } else
@@ -122,20 +122,20 @@ This will download the latest commits, execute database migrations, touch public
         c++, v.push(N.name), b.push(`✗ [${f + 1}/${t.length}] ${N.name} -> Error: ${C.message || "Network error"}`);
       }
     }
-    b.push("--------------------------------------------------------------------------------"), b.push(`[${(/* @__PURE__ */ new Date()).toLocaleTimeString()}] Batch update completed: ${l} succeeded, ${c} failed.`), $(null), ne(!1), B({ current: 0, total: 0, currentName: "" }), await y(), c === 0 ? s.success(`🎉 All ${l} extensions were successfully updated!`) : s.warning(`Batch completed: ${l} updated, ${c} failed (${v.join(", ")}).`), A(`Batch Update Report (${l}/${t.length} Succeeded)`), _(b.join(`
+    b.push("--------------------------------------------------------------------------------"), b.push(`[${(/* @__PURE__ */ new Date()).toLocaleTimeString()}] Batch update completed: ${r} succeeded, ${c} failed.`), $(null), ne(!1), B({ current: 0, total: 0, currentName: "" }), await y(), c === 0 ? s.success(`🎉 All ${r} extensions were successfully updated!`) : s.warning(`Batch completed: ${r} updated, ${c} failed (${v.join(", ")}).`), A(`Batch Update Report (${r}/${t.length} Succeeded)`), _(b.join(`
 `)), w(!0);
   }, Ke = async (t) => {
     if (t.repo_id)
       try {
-        const l = await (await fetch(`/api/admin/extensions/github-extension-manager/toggle-auto-deploy/${t.repo_id}`, {
+        const r = await (await fetch(`/api/admin/extensions/github-extension-manager/toggle-auto-deploy/${t.repo_id}`, {
           method: "POST",
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": r()
+            "X-CSRF-TOKEN": l()
           }
         })).json();
-        l.success && (s.success(l.message), j((c) => c.map((v) => v.id === t.id ? { ...v, auto_deploy: l.auto_deploy } : v)));
+        r.success && (s.success(r.message), j((c) => c.map((v) => v.id === t.id ? { ...v, auto_deploy: r.auto_deploy } : v)));
       } catch {
         s.error("Failed to toggle auto-deploy.");
       }
@@ -146,7 +146,7 @@ This will download the latest commits, execute database migrations, touch public
           method: "DELETE",
           headers: {
             Accept: "application/json",
-            "X-CSRF-TOKEN": r()
+            "X-CSRF-TOKEN": l()
           }
         })).json()).success && (s.success(`Unlinked repository for '${t.name}'.`), y());
       } catch {
@@ -161,14 +161,14 @@ This will download the latest commits, execute database migrations, touch public
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "X-CSRF-TOKEN": r()
+          "X-CSRF-TOKEN": l()
         },
         body: JSON.stringify({ enabled: a })
       })).json();
       c.success ? (s.success(c.message || `Extension '${t.name}' ${a ? "enabled" : "disabled"}.`), j((v) => v.map((b) => b.id === t.id ? { ...b, is_enabled: a } : b)), c.output && Array.isArray(c.output) && (A(`${a ? "Enable" : "Disable"} Output: ${t.name}`), _(c.output.join(`
 `)))) : s.error(c.error || "Failed to toggle extension.");
-    } catch (l) {
-      s.error(l.message || "Error toggling extension.");
+    } catch (r) {
+      s.error(r.message || "Error toggling extension.");
     } finally {
       Te(null);
     }
@@ -178,13 +178,13 @@ This will download the latest commits, execute database migrations, touch public
       return;
     }
     try {
-      le(!0), G(null);
+      re(!0), G(null);
       const a = await (await fetch("/api/admin/extensions/github-extension-manager/detect-repo", {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "X-CSRF-TOKEN": r()
+          "X-CSRF-TOKEN": l()
         },
         body: JSON.stringify({
           repo: x.trim(),
@@ -195,18 +195,18 @@ This will download the latest commits, execute database migrations, touch public
     } catch (t) {
       s.error(t.message || "Error probing repository.");
     } finally {
-      le(!1);
+      re(!1);
     }
   }, Se = async () => {
     if (x.trim())
       try {
-        re(!0);
+        le(!0);
         const a = await (await fetch("/api/admin/extensions/github-extension-manager/install-repo", {
           method: "POST",
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": r()
+            "X-CSRF-TOKEN": l()
           },
           body: JSON.stringify({
             repo: x.trim(),
@@ -218,7 +218,7 @@ This will download the latest commits, execute database migrations, touch public
       } catch (t) {
         s.error(t.message || "Error during installation.");
       } finally {
-        re(!1);
+        le(!1);
       }
   }, Ae = async () => {
     try {
@@ -226,7 +226,7 @@ This will download the latest commits, execute database migrations, touch public
       const a = await (await fetch("/api/admin/extensions/github-extension-manager/scan-github", {
         headers: {
           Accept: "application/json",
-          "X-CSRF-TOKEN": r()
+          "X-CSRF-TOKEN": l()
         }
       })).json();
       a.success ? (Re(a.repositories || []), s.success(`Found ${a.repositories?.length || 0} repositories in your GitHub account.`)) : s.error(a.error || "Failed to scan GitHub account.");
@@ -244,7 +244,7 @@ This will download the latest commits, execute database migrations, touch public
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": r()
+            "X-CSRF-TOKEN": l()
           },
           body: JSON.stringify({
             extension_id: R.id,
@@ -267,7 +267,7 @@ This will download the latest commits, execute database migrations, touch public
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "X-CSRF-TOKEN": r()
+          "X-CSRF-TOKEN": l()
         },
         body: JSON.stringify({
           github_pat: V.trim() || void 0,
@@ -289,7 +289,7 @@ This will download the latest commits, execute database migrations, touch public
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "X-CSRF-TOKEN": r()
+          "X-CSRF-TOKEN": l()
         },
         body: JSON.stringify({
           github_pat: V.trim() || void 0
@@ -346,14 +346,14 @@ This will download the latest commits, execute database migrations, touch public
             onClick: we,
             disabled: d || E,
             style: {
-              background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
-              color: "#ffffff",
+              background: "var(--pgh-primary, #3b82f6)",
+              color: "var(--pgh-primary-foreground, #ffffff)",
               border: "none",
               fontWeight: 600,
               display: "inline-flex",
               alignItems: "center",
               gap: "8px",
-              boxShadow: "0 0 15px rgba(16, 185, 129, 0.35)"
+              boxShadow: "0 2px 10px color-mix(in srgb, var(--pgh-primary, #3b82f6) 30%, transparent)"
             },
             children: d ? /* @__PURE__ */ n(T, { children: [
               /* @__PURE__ */ e("span", { className: "pgh-spinner", style: { width: 14, height: 14 } }),
@@ -1210,11 +1210,11 @@ This will download the latest commits, execute database migrations, touch public
     ] }) })
   ] });
 }
-const rt = tt({
+const lt = tt({
   setup({ screens: S } = {}) {
     S && typeof S.register == "function" && S.register("admin-github-manager", () => Promise.resolve({ default: at }));
   }
 });
 export {
-  rt as default
+  lt as default
 };
