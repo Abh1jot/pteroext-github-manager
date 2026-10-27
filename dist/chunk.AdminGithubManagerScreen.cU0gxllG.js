@@ -1,8 +1,8 @@
-import { jsx as e, jsxs as n } from "react/jsx-runtime";
-import { useState as i, useEffect as Ge } from "react";
+import { jsx as e, jsxs as n, Fragment as ze } from "react/jsx-runtime";
+import { useState as i, useEffect as Fe } from "react";
 import { toast as s } from "@pterodactyl/sdk";
-function Fe() {
-  const me = typeof window < "u" && (window.PterodactylUser?.root_admin === !0 || window.PterodactylUser?.root_admin === 1 || window.PterodactylUser?.admin === !0 || window.store?.getState?.()?.user?.data?.rootAdmin === !0), [o, c] = i("installed"), [ue, M] = i(!0), [g, N] = i([]), [O, W] = i([]), [l, x] = i(null), [be, w] = i(!1), [fe, I] = i(""), [B, G] = i(""), [C, D] = i(""), [U, z] = i(!1), [ye, F] = i(null), [m, T] = i(""), [_, $] = i("main"), [V, ve] = i(!0), [K, X] = i(!1), [h, A] = i(null), [f, J] = i(!1), [S, q] = i(!1), [L, ke] = i([]), [j, Y] = i(""), [R, Ne] = i(!1), [Q, xe] = i("main"), [Z, ee] = i(!1), [te, ne] = i(!1), [we, u] = i(!1), [Ce, P] = i(""), [Te, E] = i(""), [_e, b] = i(!1), [y, Ae] = i(null), [v, ae] = i(""), [ie, Se] = i("main"), [se, Le] = i(!0), [re, le] = i(!1), [je, oe] = i(!1), [Re, ce] = i(!1), d = () => {
+function Je() {
+  const ye = typeof window < "u" && (window.PterodactylUser?.root_admin === !0 || window.PterodactylUser?.root_admin === 1 || window.PterodactylUser?.admin === !0 || window.store?.getState?.()?.user?.data?.rootAdmin === !0), [c, d] = i("installed"), [ve, M] = i(!0), [m, v] = i([]), [W, D] = i([]), [r, _] = i(null), [Ne, A] = i(!1), [ke, B] = i(""), [G, U] = i(""), [S, $] = i(""), [z, F] = i(!1), [xe, V] = i(null), [u, L] = i(""), [j, K] = i("main"), [X, we] = i(!0), [J, q] = i(!1), [h, E] = i(null), [N, Y] = i(!1), [R, Q] = i(!1), [P, Ce] = i([]), [H, Z] = i(""), [O, Te] = i(!1), [ee, _e] = i("main"), [te, ne] = i(!1), [ae, ie] = i(!1), [Ae, b] = i(!1), [Se, k] = i(""), [Le, x] = i(""), [je, f] = i(!1), [w, Ee] = i(null), [C, se] = i(""), [le, Re] = i("main"), [re, Pe] = i(!0), [oe, ce] = i(!1), [He, de] = i(!1), [Oe, he] = i(!1), o = () => {
     if (typeof document > "u") return "";
     const t = document.querySelector('meta[name="csrf-token"]');
     if (t) return t.getAttribute("content") || "";
@@ -14,19 +14,19 @@ function Fe() {
       const t = await fetch("/api/admin/extensions/github-extension-manager/dashboard", {
         headers: {
           Accept: "application/json",
-          "X-CSRF-TOKEN": d()
+          "X-CSRF-TOKEN": o()
         }
       });
       if (t.ok) {
         const a = await t.json();
-        N(a.extensions || []), W(a.recent_logs || []), w(a.github_configured || !1), x(a.github_user || null), I(a.masked_pat || ""), G(a.webhook_url || ""), D(a.webhook_secret || "");
+        v(a.extensions || []), D(a.recent_logs || []), A(a.github_configured || !1), _(a.github_user || null), B(a.masked_pat || ""), U(a.webhook_url || ""), $(a.webhook_secret || "");
       } else if (t.status === 404) {
         const a = await fetch("/api/admin/extensions/github-manager/dashboard", {
-          headers: { Accept: "application/json", "X-CSRF-TOKEN": d() }
+          headers: { Accept: "application/json", "X-CSRF-TOKEN": o() }
         });
         if (a.ok) {
-          const r = await a.json();
-          N(r.extensions || []), W(r.recent_logs || []), w(r.github_configured || !1), x(r.github_user || null), I(r.masked_pat || ""), G(r.webhook_url || ""), D(r.webhook_secret || "");
+          const l = await a.json();
+          v(l.extensions || []), D(l.recent_logs || []), A(l.github_configured || !1), _(l.github_user || null), B(l.masked_pat || ""), U(l.webhook_url || ""), $(l.webhook_secret || "");
         }
       }
     } catch (t) {
@@ -35,211 +35,231 @@ function Fe() {
       M(!1);
     }
   };
-  Ge(() => {
+  Fe(() => {
     p();
   }, []);
-  const Pe = async () => {
+  const Ie = async () => {
     try {
-      z(!0);
+      F(!0);
       const a = await (await fetch("/api/admin/extensions/github-extension-manager/check-updates", {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "X-CSRF-TOKEN": d()
+          "X-CSRF-TOKEN": o()
         }
       })).json();
       a.success ? (s.success(`Check complete! Found ${a.updates_found} update(s) across ${a.total_checked} tracked repositories.`), p()) : s.error(a.error || "Failed to check updates.");
     } catch (t) {
       s.error(t.message || "Error checking for updates.");
     } finally {
-      z(!1);
+      F(!1);
     }
-  }, de = async (t) => {
+  }, pe = async (t) => {
     if (t.repo_id)
       try {
-        F(t.id);
-        const r = await (await fetch(`/api/admin/extensions/github-extension-manager/update-repo/${t.repo_id}`, {
+        V(t.id);
+        const l = await (await fetch(`/api/admin/extensions/github-extension-manager/update-repo/${t.repo_id}`, {
           method: "POST",
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": d()
+            "X-CSRF-TOKEN": o()
           }
         })).json();
-        r.success ? (s.success(`Extension '${t.name}' updated successfully!`), r.deployment?.output && (P(`Deployment Output: ${t.name}`), E(r.deployment.output), u(!0)), p()) : s.error(r.error || "Update failed.");
+        l.success ? (s.success(`Extension '${t.name}' updated successfully!`), l.deployment?.output && (k(`Deployment Output: ${t.name}`), x(l.deployment.output), b(!0)), p()) : s.error(l.error || "Update failed.");
       } catch (a) {
         s.error(a.message || "Network error while updating extension.");
       } finally {
-        F(null);
+        V(null);
       }
-  }, Ee = async (t) => {
+  }, Me = async (t) => {
     if (t.repo_id)
       try {
-        const r = await (await fetch(`/api/admin/extensions/github-extension-manager/toggle-auto-deploy/${t.repo_id}`, {
+        const l = await (await fetch(`/api/admin/extensions/github-extension-manager/toggle-auto-deploy/${t.repo_id}`, {
           method: "POST",
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": d()
+            "X-CSRF-TOKEN": o()
           }
         })).json();
-        r.success && (s.success(r.message), N((Be) => Be.map((H) => H.id === t.id ? { ...H, auto_deploy: r.auto_deploy } : H)));
+        l.success && (s.success(l.message), v((g) => g.map((y) => y.id === t.id ? { ...y, auto_deploy: l.auto_deploy } : y)));
       } catch {
         s.error("Failed to toggle auto-deploy.");
       }
-  }, He = async (t) => {
+  }, We = async (t) => {
     if (t.repo_id && confirm(`Are you sure you want to stop tracking '${t.name}' on GitHub? Existing extension files will NOT be deleted.`))
       try {
         (await (await fetch(`/api/admin/extensions/github-extension-manager/unlink-repo/${t.repo_id}`, {
           method: "DELETE",
           headers: {
             Accept: "application/json",
-            "X-CSRF-TOKEN": d()
+            "X-CSRF-TOKEN": o()
           }
         })).json()).success && (s.success(`Unlinked repository for '${t.name}'.`), p());
       } catch {
         s.error("Failed to unlink repository.");
       }
-  }, Me = async () => {
-    if (!m.trim()) {
+  }, [ge, me] = i(null), De = async (t) => {
+    const a = t.is_enabled === !1;
+    try {
+      me(t.id);
+      const g = await (await fetch(`/api/admin/extensions/github-extension-manager/toggle-extension/${t.id}`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-CSRF-TOKEN": o()
+        },
+        body: JSON.stringify({ enabled: a })
+      })).json();
+      g.success ? (s.success(g.message || `Extension '${t.name}' ${a ? "enabled" : "disabled"}.`), v((y) => y.map((I) => I.id === t.id ? { ...I, is_enabled: a } : I)), g.output && Array.isArray(g.output) && (k(`${a ? "Enable" : "Disable"} Output: ${t.name}`), x(g.output.join(`
+`)))) : s.error(g.error || "Failed to toggle extension.");
+    } catch (l) {
+      s.error(l.message || "Error toggling extension.");
+    } finally {
+      me(null);
+    }
+  }, Be = async () => {
+    if (!u.trim()) {
       s.error("Please enter a GitHub repository (e.g. owner/repo).");
       return;
     }
     try {
-      X(!0), A(null);
+      q(!0), E(null);
       const a = await (await fetch("/api/admin/extensions/github-extension-manager/detect-repo", {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "X-CSRF-TOKEN": d()
+          "X-CSRF-TOKEN": o()
         },
         body: JSON.stringify({
-          repo: m.trim(),
-          branch: _.trim() || "main"
+          repo: u.trim(),
+          branch: j.trim() || "main"
         })
       })).json();
-      a.success ? (A(a), s.success("Extension repository detected and validated!")) : s.error(a.error || "Failed to detect extension in repository.");
+      a.success ? (E(a), s.success("Extension repository detected and validated!")) : s.error(a.error || "Failed to detect extension in repository.");
     } catch (t) {
       s.error(t.message || "Error probing repository.");
     } finally {
-      X(!1);
+      q(!1);
     }
-  }, he = async () => {
-    if (m.trim())
+  }, ue = async () => {
+    if (u.trim())
       try {
-        J(!0);
+        Y(!0);
         const a = await (await fetch("/api/admin/extensions/github-extension-manager/install-repo", {
           method: "POST",
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": d()
+            "X-CSRF-TOKEN": o()
           },
           body: JSON.stringify({
-            repo: m.trim(),
-            branch: _.trim() || "main",
-            auto_deploy: V
+            repo: u.trim(),
+            branch: j.trim() || "main",
+            auto_deploy: X
           })
         })).json();
-        a.success ? (s.success(a.message || "Extension installed successfully!"), a.deployment?.output && (P(`Installation Output: ${a.deployment.extension_name}`), E(a.deployment.output), u(!0)), T(""), A(null), p(), c("installed")) : s.error(a.error || "Installation failed.");
+        a.success ? (s.success(a.message || "Extension installed successfully!"), a.deployment?.output && (k(`Installation Output: ${a.deployment.extension_name}`), x(a.deployment.output), b(!0)), L(""), E(null), p(), d("installed")) : s.error(a.error || "Installation failed.");
       } catch (t) {
         s.error(t.message || "Error during installation.");
       } finally {
-        J(!1);
+        Y(!1);
       }
-  }, pe = async () => {
+  }, be = async () => {
     try {
-      q(!0);
+      Q(!0);
       const a = await (await fetch("/api/admin/extensions/github-extension-manager/scan-github", {
         headers: {
           Accept: "application/json",
-          "X-CSRF-TOKEN": d()
+          "X-CSRF-TOKEN": o()
         }
       })).json();
-      a.success ? (ke(a.repositories || []), s.success(`Found ${a.repositories?.length || 0} repositories in your GitHub account.`)) : s.error(a.error || "Failed to scan GitHub account.");
+      a.success ? (Ce(a.repositories || []), s.success(`Found ${a.repositories?.length || 0} repositories in your GitHub account.`)) : s.error(a.error || "Failed to scan GitHub account.");
     } catch (t) {
       s.error(t.message || "Error scanning repositories.");
     } finally {
-      q(!1);
+      Q(!1);
     }
-  }, Oe = async () => {
-    if (!(!y || !v.trim()))
+  }, Ge = async () => {
+    if (!(!w || !C.trim()))
       try {
-        le(!0);
+        ce(!0);
         const a = await (await fetch("/api/admin/extensions/github-extension-manager/link-existing", {
           method: "POST",
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": d()
+            "X-CSRF-TOKEN": o()
           },
           body: JSON.stringify({
-            extension_id: y.id,
-            repo: v.trim(),
-            branch: ie.trim() || "main",
-            auto_deploy: se
+            extension_id: w.id,
+            repo: C.trim(),
+            branch: le.trim() || "main",
+            auto_deploy: re
           })
         })).json();
-        a.success ? (s.success(a.message), b(!1), ae(""), p()) : s.error(a.error || "Failed to link repository.");
+        a.success ? (s.success(a.message), f(!1), se(""), p()) : s.error(a.error || "Failed to link repository.");
       } catch (t) {
         s.error(t.message || "Error linking extension.");
       } finally {
-        le(!1);
+        ce(!1);
       }
-  }, We = async () => {
+  }, Ue = async () => {
     try {
-      ne(!0);
+      ie(!0);
       const a = await (await fetch("/api/admin/extensions/github-extension-manager/settings", {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "X-CSRF-TOKEN": d()
+          "X-CSRF-TOKEN": o()
         },
         body: JSON.stringify({
-          github_pat: j.trim() || void 0,
-          webhook_secret: C.trim() || void 0,
-          default_branch: Q.trim() || void 0
+          github_pat: H.trim() || void 0,
+          webhook_secret: S.trim() || void 0,
+          default_branch: ee.trim() || void 0
         })
       })).json();
-      a.success ? (s.success("Settings saved successfully!"), Y(""), p()) : s.error(a.error || "Failed to save settings.");
+      a.success ? (s.success("Settings saved successfully!"), Z(""), p()) : s.error(a.error || "Failed to save settings.");
     } catch (t) {
       s.error(t.message || "Network error while saving settings.");
     } finally {
-      ne(!1);
+      ie(!1);
     }
-  }, Ie = async () => {
+  }, $e = async () => {
     try {
-      ee(!0);
+      ne(!0);
       const a = await (await fetch("/api/admin/extensions/github-extension-manager/test-connection", {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "X-CSRF-TOKEN": d()
+          "X-CSRF-TOKEN": o()
         },
         body: JSON.stringify({
-          github_pat: j.trim() || void 0
+          github_pat: H.trim() || void 0
         })
       })).json();
-      a.success ? (s.success(`Connected to GitHub successfully as @${a.user?.login}!`), x(a.user), w(!0)) : s.error(a.error || "Authentication failed. Check your token.");
+      a.success ? (s.success(`Connected to GitHub successfully as @${a.user?.login}!`), _(a.user), A(!0)) : s.error(a.error || "Authentication failed. Check your token.");
     } catch (t) {
       s.error(t.message || "Error verifying token.");
     } finally {
-      ee(!1);
+      ne(!1);
     }
-  }, ge = (t, a) => {
-    navigator.clipboard.writeText(t), a === "webhook" ? (oe(!0), setTimeout(() => oe(!1), 2e3)) : (ce(!0), setTimeout(() => ce(!1), 2e3)), s.success("Copied to clipboard!");
+  }, fe = (t, a) => {
+    navigator.clipboard.writeText(t), a === "webhook" ? (de(!0), setTimeout(() => de(!1), 2e3)) : (he(!0), setTimeout(() => he(!1), 2e3)), s.success("Copied to clipboard!");
   };
-  if (!me)
+  if (!ye)
     return /* @__PURE__ */ e("div", { className: "pgh-container", children: /* @__PURE__ */ n("div", { className: "pgh-card", style: { textAlign: "center", padding: "40px" }, children: [
       /* @__PURE__ */ e("div", { style: { color: "#ef4444", marginBottom: 12 }, children: /* @__PURE__ */ e("svg", { width: "48", height: "48", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" }) }) }),
       /* @__PURE__ */ e("h3", { className: "pgh-title", children: "Access Restricted" }),
       /* @__PURE__ */ e("p", { className: "pgh-subtitle", children: "You must be a root administrator to manage panel extensions and GitHub continuous deployment." })
     ] }) });
-  const k = g.filter((t) => t.has_update).length;
+  const T = m.filter((t) => t.has_update).length;
   return /* @__PURE__ */ n("div", { className: "pgh-container", children: [
     /* @__PURE__ */ n("div", { className: "pgh-header", children: [
       /* @__PURE__ */ n("div", { className: "pgh-title-group", children: [
@@ -250,18 +270,18 @@ function Fe() {
         ] })
       ] }),
       /* @__PURE__ */ n("div", { className: "pgh-header-actions", children: [
-        l ? /* @__PURE__ */ n("div", { className: "pgh-user-pill", children: [
-          l.avatar_url && /* @__PURE__ */ e("img", { src: l.avatar_url, alt: l.login, className: "pgh-user-avatar" }),
+        r ? /* @__PURE__ */ n("div", { className: "pgh-user-pill", children: [
+          r.avatar_url && /* @__PURE__ */ e("img", { src: r.avatar_url, alt: r.login, className: "pgh-user-avatar" }),
           /* @__PURE__ */ n("span", { children: [
             "@",
-            l.login
+            r.login
           ] }),
           /* @__PURE__ */ e("span", { className: "pgh-badge pgh-badge-green", style: { fontSize: 10 }, children: "Connected" })
         ] }) : /* @__PURE__ */ n(
           "button",
           {
             className: "pgh-btn pgh-btn-secondary pgh-btn-sm",
-            onClick: () => c("settings"),
+            onClick: () => d("settings"),
             children: [
               /* @__PURE__ */ e("span", { className: "pgh-badge pgh-badge-amber", children: "PAT Required" }),
               "Configure Token"
@@ -272,10 +292,10 @@ function Fe() {
           "button",
           {
             className: "pgh-btn pgh-btn-primary",
-            onClick: Pe,
-            disabled: U,
+            onClick: Ie,
+            disabled: z,
             children: [
-              U ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : /* @__PURE__ */ e("svg", { width: "15", height: "15", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" }) }),
+              z ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : /* @__PURE__ */ e("svg", { width: "15", height: "15", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" }) }),
               "Check Updates"
             ]
           }
@@ -286,28 +306,28 @@ function Fe() {
       /* @__PURE__ */ n("div", { className: "pgh-stat-card", children: [
         /* @__PURE__ */ n("div", { children: [
           /* @__PURE__ */ e("p", { className: "pgh-stat-label", children: "Total Installed" }),
-          /* @__PURE__ */ e("p", { className: "pgh-stat-value", children: g.length })
+          /* @__PURE__ */ e("p", { className: "pgh-stat-value", children: m.length })
         ] }),
         /* @__PURE__ */ e("div", { className: "pgh-stat-icon-wrap pgh-icon-blue", children: /* @__PURE__ */ e("svg", { width: "22", height: "22", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" }) }) })
       ] }),
       /* @__PURE__ */ n("div", { className: "pgh-stat-card", children: [
         /* @__PURE__ */ n("div", { children: [
           /* @__PURE__ */ e("p", { className: "pgh-stat-label", children: "Tracked on GitHub" }),
-          /* @__PURE__ */ e("p", { className: "pgh-stat-value", children: g.filter((t) => t.is_tracked).length })
+          /* @__PURE__ */ e("p", { className: "pgh-stat-value", children: m.filter((t) => t.is_tracked).length })
         ] }),
         /* @__PURE__ */ e("div", { className: "pgh-stat-icon-wrap pgh-icon-purple", children: /* @__PURE__ */ e("svg", { width: "22", height: "22", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" }) }) })
       ] }),
       /* @__PURE__ */ n("div", { className: "pgh-stat-card", children: [
         /* @__PURE__ */ n("div", { children: [
           /* @__PURE__ */ e("p", { className: "pgh-stat-label", children: "Updates Available" }),
-          /* @__PURE__ */ e("p", { className: "pgh-stat-value", style: { color: k > 0 ? "#f59e0b" : "#ffffff" }, children: k })
+          /* @__PURE__ */ e("p", { className: "pgh-stat-value", style: { color: T > 0 ? "#f59e0b" : "#ffffff" }, children: T })
         ] }),
         /* @__PURE__ */ e("div", { className: "pgh-stat-icon-wrap pgh-icon-amber", children: /* @__PURE__ */ e("svg", { width: "22", height: "22", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10" }) }) })
       ] }),
       /* @__PURE__ */ n("div", { className: "pgh-stat-card", children: [
         /* @__PURE__ */ n("div", { children: [
           /* @__PURE__ */ e("p", { className: "pgh-stat-label", children: "Auto-Deploy Active" }),
-          /* @__PURE__ */ e("p", { className: "pgh-stat-value", children: g.filter((t) => t.auto_deploy).length })
+          /* @__PURE__ */ e("p", { className: "pgh-stat-value", children: m.filter((t) => t.auto_deploy).length })
         ] }),
         /* @__PURE__ */ e("div", { className: "pgh-stat-icon-wrap pgh-icon-green", children: /* @__PURE__ */ e("svg", { width: "22", height: "22", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" }) }) })
       ] })
@@ -316,14 +336,14 @@ function Fe() {
       /* @__PURE__ */ n(
         "button",
         {
-          className: `pgh-tab-btn ${o === "installed" ? "active" : ""}`,
-          onClick: () => c("installed"),
+          className: `pgh-tab-btn ${c === "installed" ? "active" : ""}`,
+          onClick: () => d("installed"),
           children: [
             /* @__PURE__ */ e("svg", { width: "16", height: "16", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" }) }),
             "Installed & Tracked",
-            /* @__PURE__ */ e("span", { className: "pgh-tab-badge", children: g.length }),
-            k > 0 && /* @__PURE__ */ n("span", { className: "pgh-tab-badge badge-amber", children: [
-              k,
+            /* @__PURE__ */ e("span", { className: "pgh-tab-badge", children: m.length }),
+            T > 0 && /* @__PURE__ */ n("span", { className: "pgh-tab-badge badge-amber", children: [
+              T,
               " Update"
             ] })
           ]
@@ -332,8 +352,8 @@ function Fe() {
       /* @__PURE__ */ n(
         "button",
         {
-          className: `pgh-tab-btn ${o === "install" ? "active" : ""}`,
-          onClick: () => c("install"),
+          className: `pgh-tab-btn ${c === "install" ? "active" : ""}`,
+          onClick: () => d("install"),
           children: [
             /* @__PURE__ */ e("svg", { width: "16", height: "16", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M12 4v16m8-8H4" }) }),
             "Install from GitHub"
@@ -343,9 +363,9 @@ function Fe() {
       /* @__PURE__ */ n(
         "button",
         {
-          className: `pgh-tab-btn ${o === "discover" ? "active" : ""}`,
+          className: `pgh-tab-btn ${c === "discover" ? "active" : ""}`,
           onClick: () => {
-            c("discover"), L.length === 0 && pe();
+            d("discover"), P.length === 0 && be();
           },
           children: [
             /* @__PURE__ */ e("svg", { width: "16", height: "16", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" }) }),
@@ -356,8 +376,8 @@ function Fe() {
       /* @__PURE__ */ n(
         "button",
         {
-          className: `pgh-tab-btn ${o === "webhooks" ? "active" : ""}`,
-          onClick: () => c("webhooks"),
+          className: `pgh-tab-btn ${c === "webhooks" ? "active" : ""}`,
+          onClick: () => d("webhooks"),
           children: [
             /* @__PURE__ */ e("svg", { width: "16", height: "16", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M13 10V3L4 14h7v7l9-11h-7z" }) }),
             "Webhooks & Auto-Deploy"
@@ -367,8 +387,8 @@ function Fe() {
       /* @__PURE__ */ n(
         "button",
         {
-          className: `pgh-tab-btn ${o === "logs" ? "active" : ""}`,
-          onClick: () => c("logs"),
+          className: `pgh-tab-btn ${c === "logs" ? "active" : ""}`,
+          onClick: () => d("logs"),
           children: [
             /* @__PURE__ */ e("svg", { width: "16", height: "16", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" }) }),
             "Deployment Logs"
@@ -378,8 +398,8 @@ function Fe() {
       /* @__PURE__ */ n(
         "button",
         {
-          className: `pgh-tab-btn ${o === "settings" ? "active" : ""}`,
-          onClick: () => c("settings"),
+          className: `pgh-tab-btn ${c === "settings" ? "active" : ""}`,
+          onClick: () => d("settings"),
           children: [
             /* @__PURE__ */ n("svg", { width: "16", height: "16", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: [
               /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" }),
@@ -390,10 +410,10 @@ function Fe() {
         }
       )
     ] }),
-    o === "installed" && /* @__PURE__ */ e("div", { children: ue ? /* @__PURE__ */ n("div", { style: { textAlign: "center", padding: "60px" }, children: [
+    c === "installed" && /* @__PURE__ */ e("div", { children: ve ? /* @__PURE__ */ n("div", { style: { textAlign: "center", padding: "60px" }, children: [
       /* @__PURE__ */ e("span", { className: "pgh-spinner", style: { width: 32, height: 32 } }),
       /* @__PURE__ */ e("p", { className: "pgh-subtitle", style: { marginTop: 12 }, children: "Loading installed extensions..." })
-    ] }) : g.length === 0 ? /* @__PURE__ */ n("div", { className: "pgh-card", style: { textAlign: "center", padding: "60px" }, children: [
+    ] }) : m.length === 0 ? /* @__PURE__ */ n("div", { className: "pgh-card", style: { textAlign: "center", padding: "60px" }, children: [
       /* @__PURE__ */ e("h3", { className: "pgh-card-title", style: { justifyContent: "center" }, children: "No Extensions Found" }),
       /* @__PURE__ */ e("p", { className: "pgh-card-desc", children: "No extensions are currently installed on this panel. Use the Install tab to add your first extension from GitHub." }),
       /* @__PURE__ */ e(
@@ -401,12 +421,12 @@ function Fe() {
         {
           className: "pgh-btn pgh-btn-primary",
           style: { marginTop: 18 },
-          onClick: () => c("install"),
+          onClick: () => d("install"),
           children: "Install from GitHub"
         }
       )
-    ] }) : /* @__PURE__ */ e("div", { className: "pgh-ext-grid", children: g.map((t) => {
-      const a = ye === t.id;
+    ] }) : /* @__PURE__ */ e("div", { className: "pgh-ext-grid", children: m.map((t) => {
+      const a = xe === t.id;
       return /* @__PURE__ */ n(
         "div",
         {
@@ -422,6 +442,7 @@ function Fe() {
                       "v",
                       t.version
                     ] }),
+                    /* @__PURE__ */ e("span", { className: `pgh-badge ${t.is_enabled !== !1 ? "pgh-badge-green" : "pgh-badge-amber"}`, children: t.is_enabled !== !1 ? "Active" : "Disabled" }),
                     t.is_tracked ? /* @__PURE__ */ n("span", { className: "pgh-badge pgh-badge-blue", children: [
                       /* @__PURE__ */ e("svg", { width: "10", height: "10", fill: "currentColor", viewBox: "0 0 24 24", children: /* @__PURE__ */ e("path", { fillRule: "evenodd", clipRule: "evenodd", d: "M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" }) }),
                       "Tracked"
@@ -465,7 +486,7 @@ function Fe() {
                     "button",
                     {
                       className: "pgh-btn pgh-btn-primary pgh-btn-sm",
-                      onClick: () => de(t),
+                      onClick: () => pe(t),
                       disabled: a,
                       children: a ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Update Now"
                     }
@@ -478,7 +499,7 @@ function Fe() {
                   {
                     className: "pgh-btn pgh-btn-secondary pgh-btn-sm",
                     onClick: () => {
-                      Ae(t), b(!0);
+                      Ee(t), f(!0);
                     },
                     children: [
                       /* @__PURE__ */ e("svg", { width: "12", height: "12", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" }) }),
@@ -488,41 +509,53 @@ function Fe() {
                 )
               ] })
             ] }),
-            t.is_tracked && /* @__PURE__ */ n("div", { className: "pgh-ext-actions", children: [
-              /* @__PURE__ */ n("div", { className: "pgh-switch-wrap", children: [
+            /* @__PURE__ */ n("div", { className: "pgh-ext-actions", children: [
+              t.is_tracked ? /* @__PURE__ */ n("div", { className: "pgh-switch-wrap", children: [
                 /* @__PURE__ */ n("label", { className: "pgh-switch", children: [
                   /* @__PURE__ */ e(
                     "input",
                     {
                       type: "checkbox",
                       checked: !!t.auto_deploy,
-                      onChange: () => Ee(t)
+                      onChange: () => Me(t)
                     }
                   ),
                   /* @__PURE__ */ e("span", { className: "pgh-slider" })
                 ] }),
                 /* @__PURE__ */ e("span", { children: "Auto-Deploy on Push" })
-              ] }),
-              /* @__PURE__ */ n("div", { style: { display: "flex", gap: 6 }, children: [
+              ] }) : /* @__PURE__ */ e("div", { style: { fontSize: 11, color: "var(--pgh-text-dim)" }, children: "Panel Extension" }),
+              /* @__PURE__ */ n("div", { style: { display: "flex", gap: 6, alignItems: "center" }, children: [
                 /* @__PURE__ */ e(
                   "button",
                   {
-                    className: "pgh-btn pgh-btn-secondary pgh-btn-sm",
-                    onClick: () => de(t),
-                    disabled: a,
-                    title: "Pull and reinstall latest commit",
-                    children: a ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Pull"
+                    className: `pgh-btn pgh-btn-sm ${t.is_enabled !== !1 ? "pgh-btn-secondary" : "pgh-btn-primary"}`,
+                    onClick: () => De(t),
+                    disabled: ge === t.id,
+                    title: t.is_enabled !== !1 ? "Disable extension in panel" : "Enable extension in panel",
+                    children: ge === t.id ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : t.is_enabled !== !1 ? "Disable" : "Enable"
                   }
                 ),
-                /* @__PURE__ */ e(
-                  "button",
-                  {
-                    className: "pgh-btn pgh-btn-danger pgh-btn-sm",
-                    onClick: () => He(t),
-                    title: "Stop tracking this repo",
-                    children: "Unlink"
-                  }
-                )
+                t.is_tracked && /* @__PURE__ */ n(ze, { children: [
+                  /* @__PURE__ */ e(
+                    "button",
+                    {
+                      className: "pgh-btn pgh-btn-secondary pgh-btn-sm",
+                      onClick: () => pe(t),
+                      disabled: a,
+                      title: "Pull and reinstall latest commit",
+                      children: a ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Pull"
+                    }
+                  ),
+                  /* @__PURE__ */ e(
+                    "button",
+                    {
+                      className: "pgh-btn pgh-btn-danger pgh-btn-sm",
+                      onClick: () => We(t),
+                      title: "Stop tracking this repo",
+                      children: "Unlink"
+                    }
+                  )
+                ] })
               ] })
             ] })
           ]
@@ -530,7 +563,7 @@ function Fe() {
         t.id
       );
     }) }) }),
-    o === "install" && /* @__PURE__ */ e("div", { style: { maxWidth: 800, margin: "0 auto" }, children: /* @__PURE__ */ n("div", { className: "pgh-card", children: [
+    c === "install" && /* @__PURE__ */ e("div", { style: { maxWidth: 800, margin: "0 auto" }, children: /* @__PURE__ */ n("div", { className: "pgh-card", children: [
       /* @__PURE__ */ e("div", { className: "pgh-card-header", children: /* @__PURE__ */ n("div", { children: [
         /* @__PURE__ */ e("h3", { className: "pgh-card-title", children: "Install New Extension from GitHub" }),
         /* @__PURE__ */ e("p", { className: "pgh-card-desc", children: "Enter any public or authorized private repository to automatically detect, validate, and install the extension." })
@@ -543,8 +576,8 @@ function Fe() {
             type: "text",
             className: "pgh-input",
             placeholder: "e.g. Abh1jot/pteroext-mod-manager or https://github.com/owner/repo",
-            value: m,
-            onChange: (t) => T(t.target.value)
+            value: u,
+            onChange: (t) => L(t.target.value)
           }
         ),
         /* @__PURE__ */ e("p", { className: "pgh-input-hint", children: "For private repositories, ensure you have configured your Personal Access Token in the Settings tab." })
@@ -558,8 +591,8 @@ function Fe() {
               type: "text",
               className: "pgh-input",
               placeholder: "main",
-              value: _,
-              onChange: (t) => $(t.target.value)
+              value: j,
+              onChange: (t) => K(t.target.value)
             }
           )
         ] }),
@@ -569,8 +602,8 @@ function Fe() {
               "input",
               {
                 type: "checkbox",
-                checked: V,
-                onChange: (t) => ve(t.target.checked)
+                checked: X,
+                onChange: (t) => we(t.target.checked)
               }
             ),
             /* @__PURE__ */ e("span", { className: "pgh-slider" })
@@ -583,10 +616,10 @@ function Fe() {
           "button",
           {
             className: "pgh-btn pgh-btn-secondary",
-            onClick: Me,
-            disabled: K || !m.trim(),
+            onClick: Be,
+            disabled: J || !u.trim(),
             children: [
-              K ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : /* @__PURE__ */ e("svg", { width: "15", height: "15", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" }) }),
+              J ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : /* @__PURE__ */ e("svg", { width: "15", height: "15", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" }) }),
               "Detect & Inspect Extension"
             ]
           }
@@ -595,10 +628,10 @@ function Fe() {
           "button",
           {
             className: "pgh-btn pgh-btn-primary",
-            onClick: he,
-            disabled: f || !m.trim(),
+            onClick: ue,
+            disabled: N || !u.trim(),
             children: [
-              f ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : /* @__PURE__ */ e("svg", { width: "15", height: "15", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" }) }),
+              N ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : /* @__PURE__ */ e("svg", { width: "15", height: "15", fill: "none", viewBox: "0 0 24 24", stroke: "currentColor", children: /* @__PURE__ */ e("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" }) }),
               "Install Extension Directly"
             ]
           }
@@ -642,15 +675,15 @@ function Fe() {
             "button",
             {
               className: "pgh-btn pgh-btn-primary",
-              onClick: he,
-              disabled: f,
-              children: f ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Confirm & Install Now"
+              onClick: ue,
+              disabled: N,
+              children: N ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Confirm & Install Now"
             }
           ) })
         ] })
       ] })
     ] }) }),
-    o === "discover" && /* @__PURE__ */ e("div", { children: /* @__PURE__ */ n("div", { className: "pgh-card", children: [
+    c === "discover" && /* @__PURE__ */ e("div", { children: /* @__PURE__ */ n("div", { className: "pgh-card", children: [
       /* @__PURE__ */ n("div", { className: "pgh-card-header", children: [
         /* @__PURE__ */ n("div", { children: [
           /* @__PURE__ */ e("h3", { className: "pgh-card-title", children: "Discover Extensions Across Your GitHub Account" }),
@@ -660,16 +693,16 @@ function Fe() {
           "button",
           {
             className: "pgh-btn pgh-btn-primary pgh-btn-sm",
-            onClick: pe,
-            disabled: S,
-            children: S ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Re-Scan Account"
+            onClick: be,
+            disabled: R,
+            children: R ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Re-Scan Account"
           }
         )
       ] }),
-      be ? S ? /* @__PURE__ */ n("div", { style: { textAlign: "center", padding: "60px" }, children: [
+      Ne ? R ? /* @__PURE__ */ n("div", { style: { textAlign: "center", padding: "60px" }, children: [
         /* @__PURE__ */ e("span", { className: "pgh-spinner", style: { width: 32, height: 32 } }),
         /* @__PURE__ */ e("p", { className: "pgh-subtitle", style: { marginTop: 12 }, children: "Scanning GitHub account for extension repositories..." })
-      ] }) : L.length === 0 ? /* @__PURE__ */ e("div", { style: { textAlign: "center", padding: "40px" }, children: /* @__PURE__ */ e("p", { className: "pgh-subtitle", children: 'No repositories scanned yet. Click "Scan Account" above.' }) }) : /* @__PURE__ */ e("div", { className: "pgh-table-wrap", children: /* @__PURE__ */ n("table", { className: "pgh-table", children: [
+      ] }) : P.length === 0 ? /* @__PURE__ */ e("div", { style: { textAlign: "center", padding: "40px" }, children: /* @__PURE__ */ e("p", { className: "pgh-subtitle", children: 'No repositories scanned yet. Click "Scan Account" above.' }) }) : /* @__PURE__ */ e("div", { className: "pgh-table-wrap", children: /* @__PURE__ */ n("table", { className: "pgh-table", children: [
         /* @__PURE__ */ e("thead", { children: /* @__PURE__ */ n("tr", { children: [
           /* @__PURE__ */ e("th", { children: "Repository" }),
           /* @__PURE__ */ e("th", { children: "Visibility" }),
@@ -678,7 +711,7 @@ function Fe() {
           /* @__PURE__ */ e("th", { children: "Status" }),
           /* @__PURE__ */ e("th", { style: { textAlign: "right" }, children: "Action" })
         ] }) }),
-        /* @__PURE__ */ e("tbody", { children: L.map((t) => /* @__PURE__ */ n("tr", { children: [
+        /* @__PURE__ */ e("tbody", { children: P.map((t) => /* @__PURE__ */ n("tr", { children: [
           /* @__PURE__ */ e("td", { children: /* @__PURE__ */ e(
             "a",
             {
@@ -697,7 +730,7 @@ function Fe() {
             "button",
             {
               className: "pgh-btn pgh-btn-secondary pgh-btn-sm",
-              onClick: () => c("installed"),
+              onClick: () => d("installed"),
               children: "Manage"
             }
           ) : /* @__PURE__ */ e(
@@ -705,7 +738,7 @@ function Fe() {
             {
               className: "pgh-btn pgh-btn-primary pgh-btn-sm",
               onClick: () => {
-                T(t.full_name), $(t.default_branch), c("install");
+                L(t.full_name), K(t.default_branch), d("install");
               },
               children: "Install"
             }
@@ -717,13 +750,13 @@ function Fe() {
           "button",
           {
             className: "pgh-btn pgh-btn-primary",
-            onClick: () => c("settings"),
+            onClick: () => d("settings"),
             children: "Configure GitHub Token"
           }
         )
       ] })
     ] }) }),
-    o === "webhooks" && /* @__PURE__ */ e("div", { style: { maxWidth: 850, margin: "0 auto" }, children: /* @__PURE__ */ n("div", { className: "pgh-card", children: [
+    c === "webhooks" && /* @__PURE__ */ e("div", { style: { maxWidth: 850, margin: "0 auto" }, children: /* @__PURE__ */ n("div", { className: "pgh-card", children: [
       /* @__PURE__ */ e("div", { className: "pgh-card-header", children: /* @__PURE__ */ n("div", { children: [
         /* @__PURE__ */ e("h3", { className: "pgh-card-title", children: "Continuous Deployment Webhook" }),
         /* @__PURE__ */ e("p", { className: "pgh-card-desc", children: "Trigger automatic updates whenever you push a new commit to your GitHub repository." })
@@ -737,15 +770,15 @@ function Fe() {
               type: "text",
               className: "pgh-input",
               readOnly: !0,
-              value: B
+              value: G
             }
           ),
           /* @__PURE__ */ e(
             "button",
             {
               className: "pgh-btn pgh-btn-secondary",
-              onClick: () => ge(B, "webhook"),
-              children: je ? "Copied!" : "Copy URL"
+              onClick: () => fe(G, "webhook"),
+              children: He ? "Copied!" : "Copy URL"
             }
           )
         ] }),
@@ -760,15 +793,15 @@ function Fe() {
               type: "text",
               className: "pgh-input",
               readOnly: !0,
-              value: C
+              value: S
             }
           ),
           /* @__PURE__ */ e(
             "button",
             {
               className: "pgh-btn pgh-btn-secondary",
-              onClick: () => ge(C, "secret"),
-              children: Re ? "Copied!" : "Copy Secret"
+              onClick: () => fe(S, "secret"),
+              children: Oe ? "Copied!" : "Copy Secret"
             }
           )
         ] }),
@@ -823,7 +856,7 @@ function Fe() {
         ] })
       ] })
     ] }) }),
-    o === "logs" && /* @__PURE__ */ e("div", { children: /* @__PURE__ */ n("div", { className: "pgh-card", children: [
+    c === "logs" && /* @__PURE__ */ e("div", { children: /* @__PURE__ */ n("div", { className: "pgh-card", children: [
       /* @__PURE__ */ n("div", { className: "pgh-card-header", children: [
         /* @__PURE__ */ n("div", { children: [
           /* @__PURE__ */ e("h3", { className: "pgh-card-title", children: "Deployment Audit Logs" }),
@@ -838,7 +871,7 @@ function Fe() {
           }
         )
       ] }),
-      O.length === 0 ? /* @__PURE__ */ e("div", { style: { textAlign: "center", padding: "40px" }, children: /* @__PURE__ */ e("p", { className: "pgh-subtitle", children: "No deployment logs recorded yet." }) }) : /* @__PURE__ */ e("div", { className: "pgh-table-wrap", children: /* @__PURE__ */ n("table", { className: "pgh-table", children: [
+      W.length === 0 ? /* @__PURE__ */ e("div", { style: { textAlign: "center", padding: "40px" }, children: /* @__PURE__ */ e("p", { className: "pgh-subtitle", children: "No deployment logs recorded yet." }) }) : /* @__PURE__ */ e("div", { className: "pgh-table-wrap", children: /* @__PURE__ */ n("table", { className: "pgh-table", children: [
         /* @__PURE__ */ e("thead", { children: /* @__PURE__ */ n("tr", { children: [
           /* @__PURE__ */ e("th", { children: "Timestamp" }),
           /* @__PURE__ */ e("th", { children: "Extension" }),
@@ -849,7 +882,7 @@ function Fe() {
           /* @__PURE__ */ e("th", { children: "Status" }),
           /* @__PURE__ */ e("th", { style: { textAlign: "right" }, children: "Trace" })
         ] }) }),
-        /* @__PURE__ */ e("tbody", { children: O.map((t) => /* @__PURE__ */ n("tr", { children: [
+        /* @__PURE__ */ e("tbody", { children: W.map((t) => /* @__PURE__ */ n("tr", { children: [
           /* @__PURE__ */ e("td", { style: { color: "var(--pgh-text-dim)", fontSize: 12 }, children: new Date(t.created_at).toLocaleString() }),
           /* @__PURE__ */ e("td", { style: { fontWeight: 600, color: "#38bdf8" }, children: t.extension_id }),
           /* @__PURE__ */ n("td", { children: [
@@ -865,7 +898,7 @@ function Fe() {
             {
               className: "pgh-btn pgh-btn-secondary pgh-btn-sm",
               onClick: () => {
-                P(`Deployment Log: ${t.extension_id} (${t.created_at})`), E(t.output || "No output recorded."), u(!0);
+                k(`Deployment Log: ${t.extension_id} (${t.created_at})`), x(t.output || "No output recorded."), b(!0);
               },
               children: "Output"
             }
@@ -873,27 +906,27 @@ function Fe() {
         ] }, t.id)) })
       ] }) })
     ] }) }),
-    o === "settings" && /* @__PURE__ */ e("div", { style: { maxWidth: 800, margin: "0 auto" }, children: /* @__PURE__ */ n("div", { className: "pgh-card", children: [
+    c === "settings" && /* @__PURE__ */ e("div", { style: { maxWidth: 800, margin: "0 auto" }, children: /* @__PURE__ */ n("div", { className: "pgh-card", children: [
       /* @__PURE__ */ e("div", { className: "pgh-card-header", children: /* @__PURE__ */ n("div", { children: [
         /* @__PURE__ */ e("h3", { className: "pgh-card-title", children: "GitHub Authentication & Preferences" }),
         /* @__PURE__ */ e("p", { className: "pgh-card-desc", children: "Configure your Personal Access Token to authorize access to private repositories, inspect extension files, and download releases." })
       ] }) }),
-      l && /* @__PURE__ */ n("div", { className: "pgh-tracking-box", style: { display: "flex", alignItems: "center", gap: 16, marginBottom: 20 }, children: [
-        l.avatar_url && /* @__PURE__ */ e("img", { src: l.avatar_url, alt: l.login, style: { width: 48, height: 48, borderRadius: "50%" } }),
+      r && /* @__PURE__ */ n("div", { className: "pgh-tracking-box", style: { display: "flex", alignItems: "center", gap: 16, marginBottom: 20 }, children: [
+        r.avatar_url && /* @__PURE__ */ e("img", { src: r.avatar_url, alt: r.login, style: { width: 48, height: 48, borderRadius: "50%" } }),
         /* @__PURE__ */ n("div", { style: { flex: 1 }, children: [
-          /* @__PURE__ */ e("h4", { style: { margin: "0 0 2px 0", color: "#ffffff", fontSize: 16 }, children: l.name || l.login }),
+          /* @__PURE__ */ e("h4", { style: { margin: "0 0 2px 0", color: "#ffffff", fontSize: 16 }, children: r.name || r.login }),
           /* @__PURE__ */ n("p", { style: { margin: 0, color: "var(--pgh-text-muted)", fontSize: 13 }, children: [
             "@",
-            l.login
+            r.login
           ] })
         ] }),
         /* @__PURE__ */ n("div", { style: { display: "flex", gap: 12 }, children: [
           /* @__PURE__ */ n("span", { className: "pgh-badge pgh-badge-muted", children: [
-            l.public_repos,
+            r.public_repos,
             " Public Repos"
           ] }),
           /* @__PURE__ */ n("span", { className: "pgh-badge pgh-badge-amber", children: [
-            l.total_private_repos,
+            r.total_private_repos,
             " Private Repos"
           ] })
         ] })
@@ -904,11 +937,11 @@ function Fe() {
           /* @__PURE__ */ e(
             "input",
             {
-              type: R ? "text" : "password",
+              type: O ? "text" : "password",
               className: "pgh-input",
-              placeholder: fe || "ghp_xxxxxxxxxxxxxxxxxxxx or github_pat_xxxx",
-              value: j,
-              onChange: (t) => Y(t.target.value)
+              placeholder: ke || "ghp_xxxxxxxxxxxxxxxxxxxx or github_pat_xxxx",
+              value: H,
+              onChange: (t) => Z(t.target.value)
             }
           ),
           /* @__PURE__ */ e(
@@ -916,8 +949,8 @@ function Fe() {
             {
               className: "pgh-btn pgh-btn-secondary",
               type: "button",
-              onClick: () => Ne(!R),
-              children: R ? "Hide" : "Show"
+              onClick: () => Te(!O),
+              children: O ? "Hide" : "Show"
             }
           ),
           /* @__PURE__ */ e(
@@ -925,9 +958,9 @@ function Fe() {
             {
               className: "pgh-btn pgh-btn-secondary",
               type: "button",
-              onClick: Ie,
-              disabled: Z,
-              children: Z ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Verify Token"
+              onClick: $e,
+              disabled: te,
+              children: te ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Verify Token"
             }
           )
         ] }),
@@ -949,8 +982,8 @@ function Fe() {
             type: "text",
             className: "pgh-input",
             placeholder: "main",
-            value: Q,
-            onChange: (t) => xe(t.target.value)
+            value: ee,
+            onChange: (t) => _e(t.target.value)
           }
         ),
         /* @__PURE__ */ e("p", { className: "pgh-input-hint", children: "The default branch selected when tracking or installing new repositories." })
@@ -959,20 +992,20 @@ function Fe() {
         "button",
         {
           className: "pgh-btn pgh-btn-primary",
-          onClick: We,
-          disabled: te,
-          children: te ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Save Settings"
+          onClick: Ue,
+          disabled: ae,
+          children: ae ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Save Settings"
         }
       ) })
     ] }) }),
-    _e && y && /* @__PURE__ */ e("div", { className: "pgh-modal-backdrop", onClick: () => b(!1), children: /* @__PURE__ */ n("div", { className: "pgh-modal", onClick: (t) => t.stopPropagation(), children: [
+    je && w && /* @__PURE__ */ e("div", { className: "pgh-modal-backdrop", onClick: () => f(!1), children: /* @__PURE__ */ n("div", { className: "pgh-modal", onClick: (t) => t.stopPropagation(), children: [
       /* @__PURE__ */ n("div", { className: "pgh-modal-header", children: [
         /* @__PURE__ */ n("h3", { className: "pgh-modal-title", children: [
           "Link '",
-          y.name,
+          w.name,
           "' to GitHub"
         ] }),
-        /* @__PURE__ */ e("button", { className: "pgh-modal-close", onClick: () => b(!1), children: "✕" })
+        /* @__PURE__ */ e("button", { className: "pgh-modal-close", onClick: () => f(!1), children: "✕" })
       ] }),
       /* @__PURE__ */ n("div", { className: "pgh-form-group", children: [
         /* @__PURE__ */ e("label", { className: "pgh-label", children: "GitHub Repository (owner/repo)" }),
@@ -982,8 +1015,8 @@ function Fe() {
             type: "text",
             className: "pgh-input",
             placeholder: "e.g. Abh1jot/pteroext-mod-manager",
-            value: v,
-            onChange: (t) => ae(t.target.value)
+            value: C,
+            onChange: (t) => se(t.target.value)
           }
         )
       ] }),
@@ -995,8 +1028,8 @@ function Fe() {
             type: "text",
             className: "pgh-input",
             placeholder: "main",
-            value: ie,
-            onChange: (t) => Se(t.target.value)
+            value: le,
+            onChange: (t) => Re(t.target.value)
           }
         )
       ] }),
@@ -1006,8 +1039,8 @@ function Fe() {
             "input",
             {
               type: "checkbox",
-              checked: se,
-              onChange: (t) => Le(t.target.checked)
+              checked: re,
+              onChange: (t) => Pe(t.target.checked)
             }
           ),
           /* @__PURE__ */ e("span", { className: "pgh-slider" })
@@ -1015,28 +1048,28 @@ function Fe() {
         /* @__PURE__ */ e("span", { style: { color: "#ffffff" }, children: "Enable Auto-Deploy on Push" })
       ] }) }),
       /* @__PURE__ */ n("div", { style: { display: "flex", justifyContent: "flex-end", gap: 12, marginTop: 20 }, children: [
-        /* @__PURE__ */ e("button", { className: "pgh-btn pgh-btn-secondary", onClick: () => b(!1), children: "Cancel" }),
+        /* @__PURE__ */ e("button", { className: "pgh-btn pgh-btn-secondary", onClick: () => f(!1), children: "Cancel" }),
         /* @__PURE__ */ e(
           "button",
           {
             className: "pgh-btn pgh-btn-primary",
-            onClick: Oe,
-            disabled: re || !v.trim(),
-            children: re ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Link Repository"
+            onClick: Ge,
+            disabled: oe || !C.trim(),
+            children: oe ? /* @__PURE__ */ e("span", { className: "pgh-spinner" }) : "Link Repository"
           }
         )
       ] })
     ] }) }),
-    we && /* @__PURE__ */ e("div", { className: "pgh-modal-backdrop", onClick: () => u(!1), children: /* @__PURE__ */ n("div", { className: "pgh-modal", style: { maxWidth: 800 }, onClick: (t) => t.stopPropagation(), children: [
+    Ae && /* @__PURE__ */ e("div", { className: "pgh-modal-backdrop", onClick: () => b(!1), children: /* @__PURE__ */ n("div", { className: "pgh-modal", style: { maxWidth: 800 }, onClick: (t) => t.stopPropagation(), children: [
       /* @__PURE__ */ n("div", { className: "pgh-modal-header", children: [
-        /* @__PURE__ */ e("h3", { className: "pgh-modal-title", children: Ce || "Terminal Trace" }),
-        /* @__PURE__ */ e("button", { className: "pgh-modal-close", onClick: () => u(!1), children: "✕" })
+        /* @__PURE__ */ e("h3", { className: "pgh-modal-title", children: Se || "Terminal Trace" }),
+        /* @__PURE__ */ e("button", { className: "pgh-modal-close", onClick: () => b(!1), children: "✕" })
       ] }),
-      /* @__PURE__ */ e("pre", { className: "pgh-terminal", children: Te }),
-      /* @__PURE__ */ e("div", { style: { textAlign: "right", marginTop: 16 }, children: /* @__PURE__ */ e("button", { className: "pgh-btn pgh-btn-secondary", onClick: () => u(!1), children: "Close" }) })
+      /* @__PURE__ */ e("pre", { className: "pgh-terminal", children: Le }),
+      /* @__PURE__ */ e("div", { style: { textAlign: "right", marginTop: 16 }, children: /* @__PURE__ */ e("button", { className: "pgh-btn pgh-btn-secondary", onClick: () => b(!1), children: "Close" }) })
     ] }) })
   ] });
 }
 export {
-  Fe as default
+  Je as default
 };

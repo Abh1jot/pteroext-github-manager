@@ -514,4 +514,45 @@ class AdminGithubManagerController extends Controller
             'message' => 'Deployment audit logs cleared.',
         ]);
     }
+
+    /**
+     * Explicitly toggle an extension enabled/disabled state.
+     */
+    public function toggleExtensionState(Request $request, string $id): JsonResponse
+    {
+        if ($authError = $this->authorizeAdmin($request)) {
+            return $authError;
+        }
+
+        $enable = (bool) $request->input('enabled', true);
+        $extensionsRoot = $this->deployer->getExtensionsDirectory();
+        $targetDir = $extensionsRoot . DIRECTORY_SEPARATOR . $id;
+
+        $output = [];
+        $logger = function (string $msg) use (&$output) {
+            $output[] = "[" . date('H:i:s') . "] " . $msg;
+        };
+
+        try {
+            if ($enable) {
+                $this->deployer->activateExtension($id, $targetDir, $logger);
+            } else {
+                $this->deployer->deactivateExtension($id, $logger);
+            }
+
+            return response()->json([
+                'success' => true,
+                'extension_id' => $id,
+                'is_enabled' => $enable,
+                'message' => "Extension '{$id}' successfully " . ($enable ? 'enabled' : 'disabled') . ".",
+                'output' => $output,
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'error' => "Failed to toggle extension: " . $e->getMessage(),
+                'output' => $output,
+            ], 500);
+        }
+    }
 }

@@ -176,26 +176,7 @@ class ExtensionDeployerService
             }
 
             // 7. Ensure extension is enabled and active in Pterodactyl
-            $logOutput("Activating extension in Pterodactyl...");
-            try {
-                Artisan::call('p:extension:enable', ['extension' => $extensionId]);
-                $logOutput("Executed 'p:extension:enable {$extensionId}'.");
-            } catch (\Throwable $e) {
-                try {
-                    Artisan::call('p:extension:enable', ['id' => $extensionId]);
-                } catch (\Throwable $e2) {}
-            }
-
-            // Sync with extensions database table if present
-            try {
-                if (\Illuminate\Support\Facades\Schema::hasTable('extensions')) {
-                    DB::table('extensions')->updateOrInsert(
-                        ['id' => $extensionId],
-                        ['enabled' => 1, 'updated_at' => now()]
-                    );
-                    $logOutput("Updated extension active state in 'extensions' database table.");
-                }
-            } catch (\Throwable $e) {}
+            $this->activateExtension($extensionId, $targetDir, $logOutput);
 
             // 8. Clear panel view, route, config, and application caches
             $logOutput("Refreshing panel application caches...");
@@ -337,5 +318,243 @@ class ExtensionDeployerService
 
             File::copy($item->getPathname(), $targetPath);
         }
+    }
+
+    /**
+     * Activate / enable an extension across all Pterodactyl subsystems and registers.
+     */
+    public function activateExtension(string $extensionId, string $targetDir, callable $logOutput): void
+    {
+        $logOutput("Activating and enabling extension '{$extensionId}' in Pterodactyl...");
+
+        $commands = [];
+        try {
+            $commands = Artisan::all();
+        } catch (\Throwable $e) {
+            $logOutput("Notice: Could not list all Artisan commands: " . $e->getMessage());
+        }
+
+        // 1. Try p:extension:install if available
+        if (isset($commands['p:extension:install'])) {
+            $cmd = $commands['p:extension:install'];
+            $args = $cmd->getDefinition()->getArguments();
+            $firstArg = array_key_first($args) ?? 'extension';
+
+            $installAttempts = [
+                "p:extension:install {$extensionId} --enable --no-interaction",
+                "p:extension:install {$targetDir} --enable --no-interaction",
+                "p:extension:install extensions/{$extensionId} --enable --no-interaction",
+            ];
+            foreach ($installAttempts as $cmdStr) {
+                try {
+                    Artisan::call($cmdStr);
+                    $out = trim(Artisan::output());
+                    if (!empty($out)) {
+                        $logOutput("Ran '{$cmdStr}': " . $out);
+                    }
+                    break;
+                } catch (\Throwable $e) {
+                    // Try next
+                }
+            }
+
+            try {
+                Artisan::call('p:extension:install', [
+                    $firstArg => $extensionId,
+                    '--enable' => true,
+                ]);
+                $out = trim(Artisan::output());
+                if (!empty($out)) {
+                    $logOutput("Executed p:extension:install [{$firstArg} => {$extensionId}]: " . $out);
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        // 2. Try p:extension:enable if available
+        if (isset($commands['p:extension:enable'])) {
+            $cmd = $commands['p:extension:enable'];
+            $args = $cmd->getDefinition()->getArguments();
+            $firstArg = array_key_first($args) ?? 'extension';
+
+            $logOutput("Invoking 'p:extension:enable' (argument: {$firstArg})...");
+            $enableSuccess = false;
+
+            // Attempt A: Direct positional string
+            try {
+                Artisan::call("p:extension:enable {$extensionId} --no-interaction");
+                $out = trim(Artisan::output());
+                $logOutput("Executed 'p:extension:enable {$extensionId}': " . ($out ?: 'OK'));
+                $enableSuccess = true;
+            } catch (\Throwable $e) {
+                $logOutput("String invocation notice: " . $e->getMessage());
+            }
+
+            // Attempt B: Named argument array
+            if (!$enableSuccess) {
+                try {
+                    Artisan::call('p:extension:enable', [$firstArg => $extensionId]);
+                    $out = trim(Artisan::output());
+                    $logOutput("Executed 'p:extension:enable [{$firstArg} => {$extensionId}]': " . ($out ?: 'OK'));
+                    $enableSuccess = true;
+                } catch (\Throwable $e2) {
+                    $logOutput("Named parameter invocation notice: " . $e2->getMessage());
+                }
+            }
+        }
+
+        // 3. Try container service app('extensions')
+        if (app()->has('extensions')) {
+            try {
+                $extService = app('extensions');
+                if (method_exists($extService, 'enable')) {
+                    $extService->enable($extensionId);
+                    $logOutput("Invoked app('extensions')->enable('{$extensionId}').");
+                }
+                if (method_exists($extService, 'discover')) {
+                    $extService->discover();
+                    $logOutput("Invoked app('extensions')->discover().");
+                }
+                if (method_exists($extService, 'refresh')) {
+                    $extService->refresh();
+                }
+                if (method_exists($extService, 'get')) {
+                    $extObj = $extService->get($extensionId);
+                    if ($extObj) {
+                        if (method_exists($extObj, 'enable')) {
+                            $extObj->enable();
+                            $logOutput("Invoked extension instance ->enable().");
+                        }
+                        if (method_exists($extObj, 'setEnabled')) {
+                            $extObj->setEnabled(true);
+                            $logOutput("Invoked extension instance ->setEnabled(true).");
+                        }
+                    }
+                }
+            } catch (\Throwable $extEx) {
+                $logOutput("Notice from extension service: " . $extEx->getMessage());
+            }
+        }
+
+        // 4. Update 'extensions' database table
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('extensions')) {
+                $cols = \Illuminate\Support\Facades\Schema::getColumnListing('extensions');
+                $idCol = in_array('id', $cols) ? 'id' : (in_array('extension_id', $cols) ? 'extension_id' : 'key');
+
+                $payload = ['updated_at' => now()];
+                if (in_array('enabled', $cols)) {
+                    $payload['enabled'] = 1;
+                }
+                if (in_array('status', $cols)) {
+                    $payload['status'] = 'enabled';
+                }
+
+                DB::table('extensions')->updateOrInsert(
+                    [$idCol => $extensionId],
+                    $payload
+                );
+                $logOutput("Updated active state in 'extensions' table ({$idCol}={$extensionId}).");
+            }
+        } catch (\Throwable $dbEx) {
+            $logOutput("Warning updating extensions table: " . $dbEx->getMessage());
+        }
+
+        // 5. Update 'settings' database table
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('settings')) {
+                $settingsToUpdate = [
+                    "extension:{$extensionId}:enabled",
+                    "settings::extension:{$extensionId}:enabled",
+                    "extensions:{$extensionId}:enabled",
+                ];
+                foreach ($settingsToUpdate as $k) {
+                    DB::table('settings')->updateOrInsert(['key' => $k], ['value' => 'true']);
+                }
+
+                // Check list/array settings
+                $listSettings = DB::table('settings')->whereIn('key', [
+                    'pterodactyl:extensions:enabled',
+                    'extensions:enabled',
+                    'enabled_extensions',
+                ])->get();
+                foreach ($listSettings as $ls) {
+                    $list = json_decode((string)$ls->value, true) ?: [];
+                    if (!in_array($extensionId, $list)) {
+                        $list[] = $extensionId;
+                        DB::table('settings')->where('id', $ls->id)->update(['value' => json_encode($list)]);
+                        $logOutput("Added {$extensionId} to settings array '{$ls->key}'.");
+                    }
+                }
+            }
+        } catch (\Throwable $settingsEx) {
+            $logOutput("Warning updating settings table: " . $settingsEx->getMessage());
+        }
+
+        // 6. Check storage/app/extensions.json
+        $extJson = storage_path('app/extensions.json');
+        if (File::exists($extJson)) {
+            try {
+                $data = json_decode(File::get($extJson), true) ?: [];
+                $data[$extensionId] = array_merge($data[$extensionId] ?? [], ['enabled' => true]);
+                File::put($extJson, json_encode($data, JSON_PRETTY_PRINT));
+                $logOutput("Updated 'storage/app/extensions.json' (enabled = true).");
+            } catch (\Throwable $jsonEx) {}
+        }
+    }
+
+    /**
+     * Deactivate / disable an extension across Pterodactyl subsystems.
+     */
+    public function deactivateExtension(string $extensionId, callable $logOutput): void
+    {
+        $logOutput("Deactivating extension '{$extensionId}' in Pterodactyl...");
+
+        try {
+            Artisan::call("p:extension:disable {$extensionId} --no-interaction");
+            $out = trim(Artisan::output());
+            $logOutput("Executed 'p:extension:disable {$extensionId}': " . ($out ?: 'OK'));
+        } catch (\Throwable $e) {}
+
+        if (app()->has('extensions')) {
+            try {
+                $extService = app('extensions');
+                if (method_exists($extService, 'disable')) {
+                    $extService->disable($extensionId);
+                    $logOutput("Invoked app('extensions')->disable('{$extensionId}').");
+                }
+                if (method_exists($extService, 'get')) {
+                    $extObj = $extService->get($extensionId);
+                    if ($extObj && method_exists($extObj, 'disable')) {
+                        $extObj->disable();
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('extensions')) {
+                $cols = \Illuminate\Support\Facades\Schema::getColumnListing('extensions');
+                $idCol = in_array('id', $cols) ? 'id' : (in_array('extension_id', $cols) ? 'extension_id' : 'key');
+                $payload = ['updated_at' => now()];
+                if (in_array('enabled', $cols)) $payload['enabled'] = 0;
+                if (in_array('status', $cols)) $payload['status'] = 'disabled';
+                DB::table('extensions')->where($idCol, $extensionId)->update($payload);
+            }
+        } catch (\Throwable $e) {}
+
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('settings')) {
+                DB::table('settings')->where('key', "extension:{$extensionId}:enabled")->update(['value' => 'false']);
+                DB::table('settings')->where('key', "settings::extension:{$extensionId}:enabled")->update(['value' => 'false']);
+            }
+        } catch (\Throwable $e) {}
+
+        // Clear caches
+        try {
+            Artisan::call('view:clear');
+            Artisan::call('cache:clear');
+            Artisan::call('route:clear');
+            Artisan::call('config:clear');
+        } catch (\Throwable $e) {}
     }
 }

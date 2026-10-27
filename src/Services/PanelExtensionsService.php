@@ -117,6 +117,7 @@ class PanelExtensionsService
                 'auto_deploy' => (bool)($tracked->auto_deploy ?? false),
                 'status' => $tracked->status ?? 'idle',
                 'has_update' => $hasUpdate,
+                'is_enabled' => $this->isExtensionEnabled($ext['id']),
                 'last_deploy_at' => $tracked->last_deploy_at ?? null,
                 'last_sync_at' => $tracked->last_sync_at ?? null,
                 'last_error' => $tracked->last_error ?? null,
@@ -147,6 +148,7 @@ class PanelExtensionsService
                     'auto_deploy' => (bool)$tracked->auto_deploy,
                     'status' => $tracked->status,
                     'has_update' => (!empty($tracked->current_commit) && !empty($tracked->latest_commit) && $tracked->current_commit !== $tracked->latest_commit),
+                    'is_enabled' => $this->isExtensionEnabled($id),
                     'last_deploy_at' => $tracked->last_deploy_at,
                     'last_sync_at' => $tracked->last_sync_at,
                     'last_error' => $tracked->last_error,
@@ -155,5 +157,56 @@ class PanelExtensionsService
         }
 
         return $result;
+    }
+
+    /**
+     * Check whether an extension is marked as active / enabled in Pterodactyl.
+     */
+    public function isExtensionEnabled(string $id): bool
+    {
+        // 1. Check container service app('extensions')
+        if (app()->has('extensions')) {
+            try {
+                $manager = app('extensions');
+                if (method_exists($manager, 'get')) {
+                    $ext = $manager->get($id);
+                    if ($ext) {
+                        if (method_exists($ext, 'isEnabled')) {
+                            return (bool)$ext->isEnabled();
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        // 2. Check 'extensions' database table
+        if (\Illuminate\Support\Facades\Schema::hasTable('extensions')) {
+            try {
+                $cols = \Illuminate\Support\Facades\Schema::getColumnListing('extensions');
+                $idCol = in_array('id', $cols) ? 'id' : (in_array('extension_id', $cols) ? 'extension_id' : 'key');
+                $row = DB::table('extensions')->where($idCol, $id)->first();
+                if ($row) {
+                    if (isset($row->enabled)) {
+                        return (bool)$row->enabled;
+                    }
+                    if (isset($row->status)) {
+                        return strtolower((string)$row->status) === 'enabled';
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        // 3. Check 'settings' database table
+        if (\Illuminate\Support\Facades\Schema::hasTable('settings')) {
+            try {
+                $setting = DB::table('settings')->where('key', "extension:{$id}:enabled")->first();
+                if ($setting) {
+                    return in_array(strtolower((string)$setting->value), ['true', '1', 'yes']);
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        // Default to true if files are present
+        return true;
     }
 }

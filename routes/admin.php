@@ -14,5 +14,6 @@ Route::post('/link-existing', [AdminGithubManagerController::class, 'linkExistin
 Route::delete('/unlink-repo/{id}', [AdminGithubManagerController::class, 'unlinkRepo']);
 Route::post('/toggle-auto-deploy/{id}', [AdminGithubManagerController::class, 'toggleAutoDeploy']);
 Route::get('/scan-github', [AdminGithubManagerController::class, 'scanGithub']);
+Route::post('/toggle-extension/{id}', [AdminGithubManagerController::class, 'toggleExtensionState']);
 Route::get('/logs', [AdminGithubManagerController::class, 'getLogs']);
 Route::delete('/logs', [AdminGithubManagerController::class, 'clearLogs']);

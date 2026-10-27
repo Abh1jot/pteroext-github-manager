@@ -25,6 +25,7 @@ interface ExtensionItem {
     last_deploy_at?: string | null;
     last_sync_at?: string | null;
     last_error?: string | null;
+    is_enabled?: boolean;
 }
 
 interface DeployLogItem {
@@ -276,6 +277,40 @@ export default function AdminGithubManagerScreen() {
             }
         } catch (e: any) {
             toast.error('Failed to unlink repository.');
+        }
+    };
+
+    // Toggle Extension State (Enable / Disable)
+    const [togglingId, setTogglingId] = useState<string | null>(null);
+
+    const handleToggleExtension = async (ext: ExtensionItem) => {
+        const willEnable = ext.is_enabled === false;
+        try {
+            setTogglingId(ext.id);
+            const res = await fetch(`/api/admin/extensions/github-extension-manager/toggle-extension/${ext.id}`, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': getCsrfToken(),
+                },
+                body: JSON.stringify({ enabled: willEnable }),
+            });
+            const data = await res.json();
+            if (data.success) {
+                toast.success(data.message || `Extension '${ext.name}' ${willEnable ? 'enabled' : 'disabled'}.`);
+                setExtensions(prev => prev.map(e => e.id === ext.id ? { ...e, is_enabled: willEnable } : e));
+                if (data.output && Array.isArray(data.output)) {
+                    setConsoleTitle(`${willEnable ? 'Enable' : 'Disable'} Output: ${ext.name}`);
+                    setConsoleOutput(data.output.join('\n'));
+                }
+            } else {
+                toast.error(data.error || 'Failed to toggle extension.');
+            }
+        } catch (e: any) {
+            toast.error(e.message || 'Error toggling extension.');
+        } finally {
+            setTogglingId(null);
         }
     };
 
@@ -720,6 +755,9 @@ export default function AdminGithubManagerScreen() {
                                                     <div className="pgh-ext-name-row">
                                                         <h3 className="pgh-ext-name">{ext.name}</h3>
                                                         <span className="pgh-badge pgh-badge-muted">v{ext.version}</span>
+                                                        <span className={`pgh-badge ${ext.is_enabled !== false ? 'pgh-badge-green' : 'pgh-badge-amber'}`}>
+                                                            {ext.is_enabled !== false ? 'Active' : 'Disabled'}
+                                                        </span>
                                                         {ext.is_tracked ? (
                                                             <span className="pgh-badge pgh-badge-blue">
                                                                 <svg width="10" height="10" fill="currentColor" viewBox="0 0 24 24">
@@ -803,8 +841,8 @@ export default function AdminGithubManagerScreen() {
                                             )}
                                         </div>
 
-                                        {ext.is_tracked && (
-                                            <div className="pgh-ext-actions">
+                                        <div className="pgh-ext-actions">
+                                            {ext.is_tracked ? (
                                                 <div className="pgh-switch-wrap">
                                                     <label className="pgh-switch">
                                                         <input
@@ -816,26 +854,43 @@ export default function AdminGithubManagerScreen() {
                                                     </label>
                                                     <span>Auto-Deploy on Push</span>
                                                 </div>
-
-                                                <div style={{ display: 'flex', gap: 6 }}>
-                                                    <button
-                                                        className="pgh-btn pgh-btn-secondary pgh-btn-sm"
-                                                        onClick={() => handleUpdateExtension(ext)}
-                                                        disabled={isUpdating}
-                                                        title="Pull and reinstall latest commit"
-                                                    >
-                                                        {isUpdating ? <span className="pgh-spinner" /> : 'Pull'}
-                                                    </button>
-                                                    <button
-                                                        className="pgh-btn pgh-btn-danger pgh-btn-sm"
-                                                        onClick={() => handleUnlink(ext)}
-                                                        title="Stop tracking this repo"
-                                                    >
-                                                        Unlink
-                                                    </button>
+                                            ) : (
+                                                <div style={{ fontSize: 11, color: 'var(--pgh-text-dim)' }}>
+                                                    Panel Extension
                                                 </div>
+                                            )}
+
+                                            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                                <button
+                                                    className={`pgh-btn pgh-btn-sm ${ext.is_enabled !== false ? 'pgh-btn-secondary' : 'pgh-btn-primary'}`}
+                                                    onClick={() => handleToggleExtension(ext)}
+                                                    disabled={togglingId === ext.id}
+                                                    title={ext.is_enabled !== false ? 'Disable extension in panel' : 'Enable extension in panel'}
+                                                >
+                                                    {togglingId === ext.id ? <span className="pgh-spinner" /> : (ext.is_enabled !== false ? 'Disable' : 'Enable')}
+                                                </button>
+
+                                                {ext.is_tracked && (
+                                                    <>
+                                                        <button
+                                                            className="pgh-btn pgh-btn-secondary pgh-btn-sm"
+                                                            onClick={() => handleUpdateExtension(ext)}
+                                                            disabled={isUpdating}
+                                                            title="Pull and reinstall latest commit"
+                                                        >
+                                                            {isUpdating ? <span className="pgh-spinner" /> : 'Pull'}
+                                                        </button>
+                                                        <button
+                                                            className="pgh-btn pgh-btn-danger pgh-btn-sm"
+                                                            onClick={() => handleUnlink(ext)}
+                                                            title="Stop tracking this repo"
+                                                        >
+                                                            Unlink
+                                                        </button>
+                                                    </>
+                                                )}
                                             </div>
-                                        )}
+                                        </div>
                                     </div>
                                 );
                             })}

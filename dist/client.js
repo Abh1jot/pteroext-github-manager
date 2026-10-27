@@ -2,7 +2,7 @@ await Promise.all(["github-manager.css"].map(file => new Promise((resolve, rejec
 import { definePterodactylExtension as i } from "@pterodactyl/sdk";
 const o = i({
   setup({ screens: t } = {}) {
-    t && typeof t.register == "function" && t.register("admin-github-manager", () => import("./chunk.AdminGithubManagerScreen.D3AwGo59.js"));
+    t && typeof t.register == "function" && t.register("admin-github-manager", () => import("./chunk.AdminGithubManagerScreen.cU0gxllG.js"));
   }
 });
 export {
