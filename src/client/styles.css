@@ -621,7 +621,7 @@ input:checked + .pgh-slider:before {
 
 /* Monospace Console Output */
 .pgh-terminal {
-    background: #090d12;
+    background: rgba(0, 0, 0, 0.45);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 8px;
     padding: 14px;
@@ -652,7 +652,7 @@ input:checked + .pgh-slider:before {
 }
 
 .pgh-modal {
-    background: #161b22;
+    background: var(--pgh-card, rgba(30, 41, 59, 0.95));
     border: 1px solid var(--pgh-border-hover);
     border-radius: 16px;
     width: 100%;
