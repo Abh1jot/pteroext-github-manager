@@ -489,9 +489,15 @@ class ExtensionDeployerService
         try {
             if (\Illuminate\Support\Facades\Schema::hasTable('extensions')) {
                 $cols = \Illuminate\Support\Facades\Schema::getColumnListing('extensions');
-                $idCol = in_array('id', $cols) ? 'id' : (in_array('extension_id', $cols) ? 'extension_id' : 'key');
+                $matchKey = in_array('identifier', $cols) ? 'identifier' : (in_array('extension_id', $cols) ? 'extension_id' : (in_array('key', $cols) ? 'key' : 'id'));
 
                 $payload = ['updated_at' => now()];
+                if (in_array('identifier', $cols)) {
+                    $payload['identifier'] = $extensionId;
+                }
+                if (in_array('extension_id', $cols)) {
+                    $payload['extension_id'] = $extensionId;
+                }
                 if (in_array('enabled', $cols)) {
                     $payload['enabled'] = 1;
                 }
@@ -499,14 +505,18 @@ class ExtensionDeployerService
                     $payload['status'] = 'enabled';
                 }
 
-                DB::table('extensions')->updateOrInsert(
-                    [$idCol => $extensionId],
-                    $payload
-                );
-                $logOutput("Updated active state in 'extensions' table ({$idCol}={$extensionId}).");
+                $updated = DB::table('extensions')->where($matchKey, $extensionId)->update($payload);
+                if (!$updated) {
+                    $exists = DB::table('extensions')->where($matchKey, $extensionId)->exists();
+                    if (!$exists) {
+                        $insertData = array_merge([$matchKey => $extensionId], $payload);
+                        DB::table('extensions')->insert($insertData);
+                    }
+                }
+                $logOutput("Updated active state in 'extensions' table ({$matchKey}={$extensionId}).");
             }
         } catch (\Throwable $dbEx) {
-            $logOutput("Warning updating extensions table: " . $dbEx->getMessage());
+            $logOutput("Notice on extensions table update: " . $dbEx->getMessage());
         }
 
         // 5. Update 'settings' database table
