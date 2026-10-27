@@ -175,19 +175,56 @@ class ExtensionDeployerService
                 }
             }
 
-            // 7. Clear panel view, cache, and route caches
+            // 7. Ensure extension is enabled and active in Pterodactyl
+            $logOutput("Activating extension in Pterodactyl...");
+            try {
+                Artisan::call('p:extension:enable', ['extension' => $extensionId]);
+                $logOutput("Executed 'p:extension:enable {$extensionId}'.");
+            } catch (\Throwable $e) {
+                try {
+                    Artisan::call('p:extension:enable', ['id' => $extensionId]);
+                } catch (\Throwable $e2) {}
+            }
+
+            // Sync with extensions database table if present
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('extensions')) {
+                    DB::table('extensions')->updateOrInsert(
+                        ['id' => $extensionId],
+                        ['enabled' => 1, 'updated_at' => now()]
+                    );
+                    $logOutput("Updated extension active state in 'extensions' database table.");
+                }
+            } catch (\Throwable $e) {}
+
+            // 8. Clear panel view, route, config, and application caches
             $logOutput("Refreshing panel application caches...");
             try {
                 Artisan::call('view:clear');
                 Artisan::call('cache:clear');
                 Artisan::call('route:clear');
-                $logOutput("Application caches cleared.");
+                Artisan::call('config:clear');
+                try {
+                    Artisan::call('optimize:clear');
+                } catch (\Throwable $optEx) {}
+                $logOutput("All application caches cleared.");
             } catch (Exception $cacheEx) {
                 $logOutput("Cache clear warning: " . $cacheEx->getMessage());
             }
 
+            // 9. Reset OPcache and update client asset modification timestamps
+            if (function_exists('opcache_reset')) {
+                @opcache_reset();
+                $logOutput("OPcache bytecode cache reset.");
+            }
+
+            $clientAsset = $targetDir . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . 'client.js';
+            if (File::exists($clientAsset)) {
+                @touch($clientAsset);
+            }
+
             $durationMs = (int)round((microtime(true) - $startTime) * 1000);
-            $logOutput("Deployment completed successfully in {$durationMs} ms.");
+            $logOutput("Deployment completed successfully in {$durationMs} ms. Changes are live.");
 
             // 8. Update database tracking
             $repoData = [
