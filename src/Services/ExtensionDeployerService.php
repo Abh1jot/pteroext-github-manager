@@ -346,6 +346,10 @@ class ExtensionDeployerService
                     File::makeDirectory($dest, 0755, true);
                 }
                 $this->copyDirectory($distDir, $dest);
+                $pubClient = $dest . DIRECTORY_SEPARATOR . 'client.js';
+                if (File::exists($pubClient)) {
+                    @touch($pubClient);
+                }
             } catch (\Throwable $e) {
                 // Ignore non-fatal public sync issues
             }
