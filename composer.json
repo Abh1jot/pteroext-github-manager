@@ -1,0 +1,11 @@
+{
+    "name": "azion/pteroext-github-manager",
+    "description": "GitHub Extension Hub & Continuous Auto-Deployer for Pterodactyl v2",
+    "type": "library",
+    "license": "MIT",
+    "autoload": {
+        "psr-4": {
+            "GithubManager\\": "src/"
+        }
+    }
+}

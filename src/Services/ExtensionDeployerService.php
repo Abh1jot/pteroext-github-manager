@@ -1,0 +1,304 @@
+<?php
+
+namespace GithubManager\Services;
+
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
+use ZipArchive;
+use Exception;
+
+class ExtensionDeployerService
+{
+    protected GithubApiService $github;
+
+    public function __construct(GithubApiService $github)
+    {
+        $this->github = $github;
+    }
+
+    /**
+     * Locate the panel extensions root folder.
+     */
+    public function getExtensionsDirectory(): string
+    {
+        // 1. Try standard base_path('extensions')
+        $path = base_path('extensions');
+        if (File::exists($path) && File::isDirectory($path)) {
+            return $path;
+        }
+
+        // 2. Try creating base_path('extensions')
+        try {
+            if (!File::exists($path)) {
+                File::makeDirectory($path, 0755, true);
+                return $path;
+            }
+        } catch (Exception $e) {
+            // Ignore and try fallback
+        }
+
+        // 3. Fallback: check sibling or parent directories
+        $parent = dirname(base_path()) . DIRECTORY_SEPARATOR . 'extensions';
+        if (File::exists($parent) && File::isDirectory($parent)) {
+            return $parent;
+        }
+
+        return $path;
+    }
+
+    /**
+     * Download, extract, validate, and deploy an extension from GitHub.
+     */
+    public function deploy(string $owner, string $repo, string $branch = 'main', string $trigger = 'manual_update', ?array $knownCommit = null): array
+    {
+        $startTime = microtime(true);
+        $outputLines = [];
+        $repoFullName = "{$owner}/{$repo}";
+
+        $logOutput = function (string $msg) use (&$outputLines) {
+            $timestamp = date('H:i:s');
+            $line = "[{$timestamp}] {$msg}";
+            $outputLines[] = $line;
+        };
+
+        $logOutput("Initializing deployment for repository: {$repoFullName} (branch: {$branch}, trigger: {$trigger})");
+
+        // Prepare temporary files
+        $tempDir = storage_path('app/temp/github_' . uniqid());
+        if (!File::exists(dirname($tempDir))) {
+            File::makeDirectory(dirname($tempDir), 0755, true);
+        }
+        File::makeDirectory($tempDir, 0755, true);
+
+        $zipPath = $tempDir . DIRECTORY_SEPARATOR . 'archive.zip';
+        $extractDir = $tempDir . DIRECTORY_SEPARATOR . 'extracted';
+        File::makeDirectory($extractDir, 0755, true);
+
+        $dbRepo = DB::table('ext_github_repos')->where('repo_name', $repoFullName)->first();
+        if ($dbRepo) {
+            DB::table('ext_github_repos')->where('id', $dbRepo->id)->update([
+                'status' => 'deploying',
+                'updated_at' => now(),
+            ]);
+        }
+
+        try {
+            // 1. Fetch latest commit metadata if not provided
+            $commit = $knownCommit;
+            if (!$commit) {
+                $logOutput("Querying GitHub API for latest commit on branch '{$branch}'...");
+                $commit = $this->github->getLatestCommit($owner, $repo, $branch);
+            }
+            $logOutput("Target commit: " . substr($commit['sha'] ?? 'unknown', 0, 7) . " by " . ($commit['author'] ?? 'Unknown'));
+            $logOutput("Commit message: " . trim(strtok($commit['message'] ?? 'No message', "\n")));
+
+            // 2. Download zipball from GitHub
+            $logOutput("Downloading repository archive from GitHub API...");
+            $this->github->downloadZipball($owner, $repo, $commit['sha'] ?? $branch, $zipPath);
+            $zipSizeKb = round(filesize($zipPath) / 1024, 1);
+            $logOutput("Archive downloaded successfully ({$zipSizeKb} KB).");
+
+            // 3. Extract zip archive
+            $logOutput("Extracting archive...");
+            $zip = new ZipArchive();
+            $res = $zip->open($zipPath);
+            if ($res !== true) {
+                throw new Exception("Failed to open downloaded zip archive (ZipArchive error code: {$res}).");
+            }
+            $zip->extractTo($extractDir);
+            $zip->close();
+
+            // GitHub zipballs nest files in an outer folder (e.g., owner-repo-sha)
+            $extractedItems = File::directories($extractDir);
+            $sourceDir = $extractDir;
+            if (count($extractedItems) === 1) {
+                $sourceDir = $extractedItems[0];
+            }
+
+            // 4. Validate extension.json
+            $manifestPath = $sourceDir . DIRECTORY_SEPARATOR . 'extension.json';
+            if (!File::exists($manifestPath)) {
+                // Search recursively for nested extension.json
+                $allManifests = File::glob($sourceDir . '/**/extension.json');
+                if (!empty($allManifests)) {
+                    $manifestPath = $allManifests[0];
+                    $sourceDir = dirname($manifestPath);
+                } else {
+                    throw new Exception("Archive validation failed: 'extension.json' not found in repository root.");
+                }
+            }
+
+            $rawManifest = File::get($manifestPath);
+            $manifest = json_decode($rawManifest, true);
+            if (!is_array($manifest) || empty($manifest['id'])) {
+                throw new Exception("Invalid 'extension.json' manifest: missing 'id' attribute.");
+            }
+
+            $extensionId = trim($manifest['id']);
+            $extensionName = $manifest['name'] ?? $extensionId;
+            $extensionVersion = $manifest['version'] ?? '1.0.0';
+            $logOutput("Verified extension: {$extensionName} (id: {$extensionId}, version: {$extensionVersion})");
+
+            // 5. Determine target folder in panel extensions directory
+            $extensionsRoot = $this->getExtensionsDirectory();
+            $targetDir = $extensionsRoot . DIRECTORY_SEPARATOR . $extensionId;
+            $logOutput("Deploying files to destination: {$targetDir}");
+
+            if (!File::exists($targetDir)) {
+                File::makeDirectory($targetDir, 0755, true);
+            }
+
+            // Copy files recursively into target directory
+            $this->copyDirectory($sourceDir, $targetDir);
+            $logOutput("Files successfully copied into extension directory.");
+
+            // 6. Run database migrations if present
+            $migrationsDir = $targetDir . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations';
+            if (File::exists($migrationsDir) && File::isDirectory($migrationsDir)) {
+                $logOutput("Running extension database migrations...");
+                try {
+                    $relativeMigrations = str_replace(base_path() . DIRECTORY_SEPARATOR, '', $migrationsDir);
+                    Artisan::call('migrate', [
+                        '--path' => $relativeMigrations,
+                        '--force' => true,
+                    ]);
+                    $artisanOutput = trim(Artisan::output());
+                    if (!empty($artisanOutput)) {
+                        $logOutput("Migration output:\n" . $artisanOutput);
+                    } else {
+                        $logOutput("Migrations completed.");
+                    }
+                } catch (Exception $migrateEx) {
+                    $logOutput("Warning: Migration command encountered an issue: " . $migrateEx->getMessage());
+                }
+            }
+
+            // 7. Clear panel view, cache, and route caches
+            $logOutput("Refreshing panel application caches...");
+            try {
+                Artisan::call('view:clear');
+                Artisan::call('cache:clear');
+                Artisan::call('route:clear');
+                $logOutput("Application caches cleared.");
+            } catch (Exception $cacheEx) {
+                $logOutput("Cache clear warning: " . $cacheEx->getMessage());
+            }
+
+            $durationMs = (int)round((microtime(true) - $startTime) * 1000);
+            $logOutput("Deployment completed successfully in {$durationMs} ms.");
+
+            // 8. Update database tracking
+            $repoData = [
+                'extension_id' => $extensionId,
+                'extension_name' => $extensionName,
+                'repo_name' => $repoFullName,
+                'branch' => $branch,
+                'installed_path' => $targetDir,
+                'current_commit' => $commit['sha'] ?? '',
+                'current_commit_message' => $commit['message'] ?? '',
+                'latest_commit' => $commit['sha'] ?? '',
+                'latest_commit_message' => $commit['message'] ?? '',
+                'latest_commit_author' => $commit['author'] ?? '',
+                'status' => 'synced',
+                'last_deploy_at' => now(),
+                'last_sync_at' => now(),
+                'last_error' => null,
+                'updated_at' => now(),
+            ];
+
+            if ($dbRepo) {
+                DB::table('ext_github_repos')->where('id', $dbRepo->id)->update($repoData);
+                $repoId = $dbRepo->id;
+            } else {
+                $repoData['auto_deploy'] = true;
+                $repoData['created_at'] = now();
+                $repoId = DB::table('ext_github_repos')->insertGetId($repoData);
+            }
+
+            // 9. Record deployment log
+            $logId = DB::table('ext_github_deploy_logs')->insertGetId([
+                'repo_id' => $repoId,
+                'extension_id' => $extensionId,
+                'commit_hash' => $commit['sha'] ?? '',
+                'commit_message' => $commit['message'] ?? '',
+                'author' => $commit['author'] ?? 'Unknown',
+                'trigger' => $trigger,
+                'status' => 'success',
+                'output' => implode("\n", $outputLines),
+                'duration_ms' => $durationMs,
+                'created_at' => now(),
+            ]);
+
+            return [
+                'success' => true,
+                'extension_id' => $extensionId,
+                'extension_name' => $extensionName,
+                'version' => $extensionVersion,
+                'commit' => $commit['sha'] ?? '',
+                'log_id' => $logId,
+                'duration_ms' => $durationMs,
+                'output' => implode("\n", $outputLines),
+            ];
+        } catch (Exception $e) {
+            $durationMs = (int)round((microtime(true) - $startTime) * 1000);
+            $logOutput("ERROR: " . $e->getMessage());
+
+            if ($dbRepo) {
+                DB::table('ext_github_repos')->where('id', $dbRepo->id)->update([
+                    'status' => 'error',
+                    'last_error' => $e->getMessage(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            DB::table('ext_github_deploy_logs')->insert([
+                'repo_id' => $dbRepo->id ?? null,
+                'extension_id' => $dbRepo->extension_id ?? 'unknown',
+                'commit_hash' => $knownCommit['sha'] ?? null,
+                'commit_message' => $knownCommit['message'] ?? null,
+                'author' => $knownCommit['author'] ?? 'Unknown',
+                'trigger' => $trigger,
+                'status' => 'failed',
+                'output' => implode("\n", $outputLines),
+                'duration_ms' => $durationMs,
+                'created_at' => now(),
+            ]);
+
+            throw new Exception($e->getMessage());
+        } finally {
+            // Clean up temporary files
+            try {
+                if (File::exists($tempDir)) {
+                    File::deleteDirectory($tempDir);
+                }
+            } catch (Exception $cleanupEx) {
+                // Ignore cleanup errors
+            }
+        }
+    }
+
+    /**
+     * Recursively copy files and directories from source to destination.
+     */
+    protected function copyDirectory(string $source, string $dest): void
+    {
+        if (!File::exists($dest)) {
+            File::makeDirectory($dest, 0755, true);
+        }
+
+        $items = File::allFiles($source, true);
+        foreach ($items as $item) {
+            $relPath = substr($item->getPathname(), strlen($source) + 1);
+            $targetPath = $dest . DIRECTORY_SEPARATOR . $relPath;
+
+            $targetDir = dirname($targetPath);
+            if (!File::exists($targetDir)) {
+                File::makeDirectory($targetDir, 0755, true);
+            }
+
+            File::copy($item->getPathname(), $targetPath);
+        }
+    }
+}

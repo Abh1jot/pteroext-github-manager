@@ -1,0 +1,35 @@
+{
+    "$schema": "https://raw.githubusercontent.com/pterodactyl/panel/2.0-develop/packages/sdk/manifest.schema.json",
+    "id": "github-extension-manager",
+    "name": "GitHub Extension Hub & Auto-Deploy",
+    "version": "1.0.0",
+    "description": "Centrally manage, auto-detect, 1-click install, and continuously auto-deploy Pterodactyl extensions directly from public and private GitHub repositories with PAT authorization and webhooks.",
+    "author": "Azion",
+    "category": "Management",
+    "icon": "GitBranch",
+    "requires": {
+        "sdk": ">=2.0.0-beta.5 <3.0",
+        "php": ">=8.2"
+    },
+    "provider": "GithubManager\\GithubManagerProvider",
+    "autoload": {
+        "GithubManager\\": "src"
+    },
+    "ui": {
+        "entry": "dist/client.js",
+        "screens": [
+            {
+                "id": "admin-github-manager",
+                "area": "admin",
+                "path": "github-manager",
+                "nav": {
+                    "label": "GitHub Extension Hub",
+                    "order": 58,
+                    "icon": "git-branch"
+                }
+            }
+        ],
+        "mode": "native",
+        "prefix": "pgh"
+    }
+}
