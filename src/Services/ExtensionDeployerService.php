@@ -154,6 +154,9 @@ class ExtensionDeployerService
             $this->copyDirectory($sourceDir, $targetDir);
             $logOutput("Files successfully copied into extension directory.");
 
+            // Sync client dist assets into public directories for direct web serving
+            $this->syncPublicAssets($extensionId, $targetDir, $logOutput);
+
             // 6. Run database migrations if present
             $migrationsDir = $targetDir . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'migrations';
             if (File::exists($migrationsDir) && File::isDirectory($migrationsDir)) {
@@ -318,6 +321,53 @@ class ExtensionDeployerService
 
             File::copy($item->getPathname(), $targetPath);
         }
+    }
+
+    /**
+     * Synchronize extension client dist assets to public web directories.
+     */
+    protected function syncPublicAssets(string $extensionId, string $targetDir, callable $logOutput): void
+    {
+        $distDir = $targetDir . DIRECTORY_SEPARATOR . 'dist';
+        if (!File::exists($distDir) || !File::isDirectory($distDir)) {
+            return;
+        }
+
+        $publicDestinations = [
+            public_path('extensions' . DIRECTORY_SEPARATOR . $extensionId . DIRECTORY_SEPARATOR . 'dist'),
+            public_path('extensions' . DIRECTORY_SEPARATOR . $extensionId),
+            public_path('assets' . DIRECTORY_SEPARATOR . 'extensions' . DIRECTORY_SEPARATOR . $extensionId),
+            public_path('assets' . DIRECTORY_SEPARATOR . 'extensions' . DIRECTORY_SEPARATOR . $extensionId . DIRECTORY_SEPARATOR . 'dist'),
+        ];
+
+        foreach ($publicDestinations as $dest) {
+            try {
+                if (!File::exists($dest)) {
+                    File::makeDirectory($dest, 0755, true);
+                }
+                $this->copyDirectory($distDir, $dest);
+            } catch (\Throwable $e) {
+                // Ignore non-fatal public sync issues
+            }
+        }
+
+        // Copy icon.png if present
+        $iconFile = $targetDir . DIRECTORY_SEPARATOR . 'icon.png';
+        if (File::exists($iconFile)) {
+            foreach ([
+                public_path('extensions' . DIRECTORY_SEPARATOR . $extensionId . DIRECTORY_SEPARATOR . 'icon.png'),
+                public_path('assets' . DIRECTORY_SEPARATOR . 'extensions' . DIRECTORY_SEPARATOR . $extensionId . DIRECTORY_SEPARATOR . 'icon.png'),
+            ] as $iconDest) {
+                try {
+                    if (!File::exists(dirname($iconDest))) {
+                        File::makeDirectory(dirname($iconDest), 0755, true);
+                    }
+                    File::copy($iconFile, $iconDest);
+                } catch (\Throwable $e) {}
+            }
+        }
+
+        $logOutput("Synchronized client assets to public web directories.");
     }
 
     /**
