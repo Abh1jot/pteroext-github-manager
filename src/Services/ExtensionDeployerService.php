@@ -456,6 +456,26 @@ class ExtensionDeployerService
             }
         }
 
+        // 2b. Automatically activate if extension is a theme
+        $manifestFile = $targetDir . DIRECTORY_SEPARATOR . 'extension.json';
+        $isTheme = false;
+        if (File::exists($manifestFile)) {
+            try {
+                $manifestData = json_decode(File::get($manifestFile), true);
+                $isTheme = is_array($manifestData) && (($manifestData['type'] ?? '') === 'theme');
+            } catch (\Throwable $mEx) {}
+        }
+
+        if ($isTheme && isset($commands['p:theme:activate'])) {
+            try {
+                Artisan::call("p:theme:activate {$extensionId} --no-interaction");
+                $out = trim(Artisan::output());
+                $logOutput("Activated theme via 'p:theme:activate {$extensionId}': " . ($out ?: 'OK'));
+            } catch (\Throwable $thEx) {
+                $logOutput("Notice from theme activation: " . $thEx->getMessage());
+            }
+        }
+
         // 3. Try container service app('extensions')
         if (app()->has('extensions')) {
             try {
