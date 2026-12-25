@@ -73,7 +73,7 @@
     font-weight: 700;
     margin: 0;
     letter-spacing: -0.02em;
-    color: #ffffff;
+    color: var(--pgh-text);
 }
 
 .pgh-subtitle {
@@ -153,7 +153,7 @@
     font-size: 26px;
     font-weight: 800;
     margin: 0;
-    color: #ffffff;
+    color: var(--pgh-text);
 }
 
 .pgh-stat-icon-wrap {
@@ -197,7 +197,7 @@
 }
 
 .pgh-tab-btn:hover {
-    color: #ffffff;
+    color: var(--pgh-text);
 }
 
 .pgh-tab-btn.active {
@@ -233,13 +233,15 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
     margin-bottom: 18px;
 }
 
 .pgh-card-title {
     font-size: 16px;
     font-weight: 700;
-    color: #ffffff;
+    color: var(--pgh-text);
     margin: 0;
     display: flex;
     align-items: center;
@@ -255,7 +257,7 @@
 /* Extension Cards Grid */
 .pgh-ext-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
     gap: 16px;
 }
 
@@ -317,7 +319,7 @@
 .pgh-ext-name {
     font-size: 15px;
     font-weight: 700;
-    color: #ffffff;
+    color: var(--pgh-text);
     margin: 0;
 }
 
@@ -335,7 +337,8 @@
 .pgh-badge-green { background: var(--pgh-success-bg); color: var(--pgh-success); border: 1px solid rgba(16, 185, 129, 0.3); }
 .pgh-badge-amber { background: var(--pgh-warning-bg); color: var(--pgh-warning); border: 1px solid rgba(245, 158, 11, 0.3); }
 .pgh-badge-purple { background: var(--pgh-purple-bg); color: var(--pgh-purple); border: 1px solid rgba(168, 85, 247, 0.3); }
-.pgh-badge-muted { background: rgba(255, 255, 255, 0.06); color: var(--pgh-text-muted); border: 1px solid var(--pgh-border); }
+.pgh-badge-danger { background: var(--pgh-danger-bg); color: var(--pgh-danger); border: 1px solid rgba(239, 68, 68, 0.3); }
+.pgh-badge-muted { background: rgba(148, 163, 184, 0.12); color: var(--pgh-text-muted); border: 1px solid var(--pgh-border); }
 
 .pgh-ext-desc {
     font-size: 12px;
@@ -364,6 +367,7 @@
     align-items: center;
     margin-bottom: 6px;
     gap: 8px;
+    flex-wrap: wrap;
 }
 
 .pgh-tracking-row:last-child {
@@ -376,6 +380,7 @@
     font-weight: 600;
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
 }
 
@@ -387,7 +392,7 @@
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 11px;
     color: var(--pgh-text-muted);
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(148, 163, 184, 0.12);
     padding: 2px 6px;
     border-radius: 4px;
 }
@@ -404,12 +409,67 @@
     gap: 10px;
 }
 
+/* Multi-tree Picker Cards */
+.pgh-tree-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.pgh-tree-item {
+    background: var(--pgh-card-inner);
+    border: 1px solid var(--pgh-border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.pgh-tree-item.selected {
+    border-color: var(--pgh-primary);
+    background: color-mix(in srgb, var(--pgh-primary) 8%, var(--pgh-card-inner));
+}
+
+.pgh-tree-item-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+}
+
+.pgh-tree-checkbox {
+    margin-top: 3px;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--pgh-primary);
+    cursor: pointer;
+}
+
+.pgh-tree-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 10px;
+    padding: 10px 14px;
+    background: color-mix(in srgb, var(--pgh-primary) 8%, var(--pgh-card-inner));
+    border: 1px solid color-mix(in srgb, var(--pgh-primary) 25%, var(--pgh-border));
+    border-radius: 10px;
+}
+
 /* Card Actions */
 .pgh-ext-actions {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    flex-wrap: wrap;
     border-top: 1px solid var(--pgh-border);
     padding-top: 14px;
     margin-top: auto;
@@ -451,13 +511,13 @@
 }
 
 .pgh-btn-secondary {
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(148, 163, 184, 0.1);
     border-color: var(--pgh-border);
     color: var(--pgh-text);
 }
 
 .pgh-btn-secondary:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(148, 163, 184, 0.2);
     border-color: var(--pgh-border-hover);
 }
 
@@ -493,6 +553,7 @@
     gap: 8px;
     font-size: 12px;
     color: var(--pgh-text-muted);
+    cursor: pointer;
 }
 
 .pgh-switch {
@@ -500,6 +561,7 @@
     display: inline-block;
     width: 36px;
     height: 20px;
+    flex-shrink: 0;
 }
 
 .pgh-switch input {
@@ -515,7 +577,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background-color: rgba(255, 255, 255, 0.15);
+    background-color: rgba(148, 163, 184, 0.3);
     transition: 0.2s;
     border-radius: 20px;
 }
@@ -545,12 +607,18 @@ input:checked + .pgh-slider:before {
     margin-bottom: 18px;
 }
 
+.pgh-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+}
+
 .pgh-label {
     display: block;
     font-size: 13px;
     font-weight: 600;
     margin-bottom: 6px;
-    color: #ffffff;
+    color: var(--pgh-text);
 }
 
 .pgh-input {
@@ -559,7 +627,7 @@ input:checked + .pgh-slider:before {
     border: 1px solid var(--pgh-border);
     border-radius: 8px;
     padding: 10px 14px;
-    color: #ffffff;
+    color: var(--pgh-text);
     font-size: 14px;
     outline: none;
     transition: border-color 0.2s ease;
@@ -574,6 +642,12 @@ input:checked + .pgh-slider:before {
 .pgh-input-group {
     display: flex;
     gap: 8px;
+    flex-wrap: wrap;
+}
+
+.pgh-input-group .pgh-input {
+    flex: 1;
+    min-width: 180px;
 }
 
 .pgh-input-hint {
@@ -598,7 +672,7 @@ input:checked + .pgh-slider:before {
 }
 
 .pgh-table th {
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(148, 163, 184, 0.06);
     padding: 12px 16px;
     font-weight: 600;
     color: var(--pgh-text-muted);
@@ -616,12 +690,12 @@ input:checked + .pgh-slider:before {
 }
 
 .pgh-table tr:hover td {
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(148, 163, 184, 0.04);
 }
 
 /* Monospace Console Output */
 .pgh-terminal {
-    background: rgba(0, 0, 0, 0.45);
+    background: rgba(0, 0, 0, 0.55);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 8px;
     padding: 14px;
@@ -652,7 +726,7 @@ input:checked + .pgh-slider:before {
 }
 
 .pgh-modal {
-    background: var(--pgh-card, rgba(30, 41, 59, 0.95));
+    background: var(--pgh-card, rgba(30, 41, 59, 0.96));
     border: 1px solid var(--pgh-border-hover);
     border-radius: 16px;
     width: 100%;
@@ -679,7 +753,7 @@ input:checked + .pgh-slider:before {
 .pgh-modal-title {
     font-size: 18px;
     font-weight: 700;
-    color: #ffffff;
+    color: var(--pgh-text);
     margin: 0;
 }
 
@@ -693,7 +767,7 @@ input:checked + .pgh-slider:before {
 }
 
 .pgh-modal-close:hover {
-    color: #ffffff;
+    color: var(--pgh-text);
 }
 
 /* Spinner */
@@ -783,7 +857,7 @@ input:checked + .pgh-slider:before {
     width: 100%;
     max-width: 400px;
     height: 6px;
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(148, 163, 184, 0.2);
     border-radius: 3px;
     overflow: hidden;
 }
