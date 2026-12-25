@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@pterodactyl/sdk';
 
 interface ExtensionItem {
@@ -13,6 +13,7 @@ interface ExtensionItem {
     repo_id?: number | null;
     repo_name?: string | null;
     branch?: string;
+    repo_path?: string;
     current_commit?: string | null;
     current_commit_message?: string | null;
     latest_commit?: string | null;
@@ -31,6 +32,9 @@ interface ExtensionItem {
 interface DeployLogItem {
     id: number;
     extension_id: string;
+    repo_name?: string | null;
+    branch?: string | null;
+    repo_path?: string | null;
     commit_hash?: string | null;
     commit_message?: string | null;
     author?: string | null;
@@ -50,6 +54,11 @@ interface GithubUser {
     total_private_repos: number;
 }
 
+interface RateLimitInfo {
+    remaining: number | null;
+    limit: number | null;
+}
+
 interface ScannedRepo {
     id: number;
     name: string;
@@ -62,7 +71,61 @@ interface ScannedRepo {
     updated_at: string;
     is_probable_extension: boolean;
     is_installed: boolean;
+    installed_count?: number;
+    installed_extensions?: Array<{ id: string; name: string; branch: string; repo_path: string }>;
     installed_extension_id?: string | null;
+}
+
+interface DetectedExtensionEntry {
+    path: string;
+    repo_path: string;
+    valid: boolean;
+    error?: string | null;
+    is_installed?: boolean;
+    installed_version?: string | null;
+    installed_repo_name?: string | null;
+    installed_branch?: string | null;
+    installed_repo_path?: string;
+    same_source?: boolean;
+    manifest: {
+        id: string;
+        name?: string;
+        version?: string;
+        description?: string;
+        author?: string;
+    };
+}
+
+interface BranchEntry {
+    name: string;
+    sha: string;
+    protected: boolean;
+}
+
+const API_BASE = '/api/admin/extensions/github-extension-manager';
+const API_FALLBACK = '/api/admin/extensions/github-manager';
+
+function safeExternalUrl(url?: string | null): string {
+    if (!url) return '#';
+    try {
+        const parsed = new URL(url, window.location.origin);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+            return parsed.href;
+        }
+    } catch {
+        // Ignore malformed URLs
+    }
+    return '#';
+}
+
+function buildGithubTreeUrl(repoName?: string | null, branch?: string | null, repoPath?: string | null): string {
+    if (!repoName) return '#';
+    const base = `https://github.com/${repoName}`;
+    if (!branch && !repoPath) return safeExternalUrl(base);
+    const encodedBranch = (branch || 'main').split('/').map(encodeURIComponent).join('/');
+    if (!repoPath) return safeExternalUrl(`${base}/tree/${encodedBranch}`);
+    const encodedPath = repoPath.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+    return safeExternalUrl(`${base}/tree/${encodedBranch}/${encodedPath}`);
 }
 
 export default function AdminGithubManagerScreen() {
@@ -80,24 +143,32 @@ export default function AdminGithubManagerScreen() {
     const [extensions, setExtensions] = useState<ExtensionItem[]>([]);
     const [recentLogs, setRecentLogs] = useState<DeployLogItem[]>([]);
     const [githubUser, setGithubUser] = useState<GithubUser | null>(null);
+    const [rateLimit, setRateLimit] = useState<RateLimitInfo | null>(null);
     const [githubConfigured, setGithubConfigured] = useState(false);
     const [maskedPat, setMaskedPat] = useState('');
     const [webhookUrl, setWebhookUrl] = useState('');
     const [webhookSecret, setWebhookSecret] = useState('');
+    const [showWebhookSecret, setShowWebhookSecret] = useState(false);
+    const [regeneratingSecret, setRegeneratingSecret] = useState(false);
 
     // Action states
     const [checkingUpdates, setCheckingUpdates] = useState(false);
     const [updatingId, setUpdatingId] = useState<string | null>(null);
     const [updatingAll, setUpdatingAll] = useState(false);
+    const [togglingId, setTogglingId] = useState<string | null>(null);
+    const [clearingLogs, setClearingLogs] = useState(false);
     const [batchProgress, setBatchProgress] = useState<{ current: number; total: number; currentName: string }>({ current: 0, total: 0, currentName: '' });
 
-    // Install Tab State
+    // Install Tab State (multi-tree aware)
     const [installRepoInput, setInstallRepoInput] = useState('');
-    const [installBranchInput, setInstallBranchInput] = useState('main');
+    const [installBranchInput, setInstallBranchInput] = useState('');
+    const [installPathInput, setInstallPathInput] = useState('');
     const [installAutoDeploy, setInstallAutoDeploy] = useState(true);
     const [detecting, setDetecting] = useState(false);
     const [detectedData, setDetectedData] = useState<any>(null);
+    const [selectedTreePaths, setSelectedTreePaths] = useState<string[]>([]);
     const [installing, setInstalling] = useState(false);
+    const [installingPath, setInstallingPath] = useState<string | null>(null);
 
     // Discover Tab State
     const [scanning, setScanning] = useState(false);
@@ -107,8 +178,10 @@ export default function AdminGithubManagerScreen() {
     const [patInput, setPatInput] = useState('');
     const [showPat, setShowPat] = useState(false);
     const [defaultBranchInput, setDefaultBranchInput] = useState('main');
+    const [autoBackup, setAutoBackup] = useState(true);
     const [verifyingPat, setVerifyingPat] = useState(false);
     const [savingSettings, setSavingSettings] = useState(false);
+    const [clearingPat, setClearingPat] = useState(false);
 
     // Modals
     const [consoleModalOpen, setConsoleModalOpen] = useState(false);
@@ -118,54 +191,87 @@ export default function AdminGithubManagerScreen() {
     const [linkModalOpen, setLinkModalOpen] = useState(false);
     const [linkTargetExt, setLinkTargetExt] = useState<ExtensionItem | null>(null);
     const [linkRepoInput, setLinkRepoInput] = useState('');
-    const [linkBranchInput, setLinkBranchInput] = useState('main');
+    const [linkBranchInput, setLinkBranchInput] = useState('');
+    const [linkPathInput, setLinkPathInput] = useState('');
     const [linkAutoDeploy, setLinkAutoDeploy] = useState(true);
     const [linking, setLinking] = useState(false);
 
     const [copiedWebhook, setCopiedWebhook] = useState(false);
     const [copiedSecret, setCopiedSecret] = useState(false);
 
-    const getCsrfToken = () => {
-        if (typeof document === 'undefined') return '';
+    const getCsrfHeaders = (): Record<string, string> => {
+        const headers: Record<string, string> = {};
+        if (typeof document === 'undefined') return headers;
         const meta = document.querySelector('meta[name="csrf-token"]');
-        if (meta) return meta.getAttribute('content') || '';
-        const match = document.cookie.match(/XSRF-TOKEN=([^;]+)/);
-        return match ? decodeURIComponent(match[1]) : '';
+        const metaToken = meta?.getAttribute('content');
+        if (metaToken) {
+            headers['X-CSRF-TOKEN'] = metaToken;
+        }
+        const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+        if (match) {
+            try {
+                headers['X-XSRF-TOKEN'] = decodeURIComponent(match[1]);
+            } catch {
+                headers['X-XSRF-TOKEN'] = match[1];
+            }
+        }
+        return headers;
     };
 
-    const fetchDashboard = async () => {
+    const apiFetch = useCallback(async (endpoint: string, options: RequestInit = {}) => {
+        const buildHeaders = (): Record<string, string> => ({
+            'Accept': 'application/json',
+            ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+            ...getCsrfHeaders(),
+            ...((options.headers as Record<string, string>) || {}),
+        });
+
+        let res = await fetch(`${API_BASE}${endpoint}`, {
+            credentials: 'same-origin',
+            ...options,
+            headers: buildHeaders(),
+        });
+
+        if (res.status === 404) {
+            res = await fetch(`${API_FALLBACK}${endpoint}`, {
+                credentials: 'same-origin',
+                ...options,
+                headers: buildHeaders(),
+            });
+        }
+
+        const text = await res.text();
+        let data: any = null;
+        try {
+            data = text ? JSON.parse(text) : {};
+        } catch {
+            data = {
+                success: false,
+                error: res.ok ? 'Unexpected non-JSON response from server.' : `Server error (HTTP ${res.status}).`,
+            };
+        }
+
+        return { ok: res.ok, status: res.status, data };
+    }, []);
+
+    const fetchDashboard = useCallback(async () => {
         try {
             setLoading(true);
-            const res = await fetch('/api/admin/extensions/github-extension-manager/dashboard', {
-                headers: {
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
-            });
-
-            if (res.ok) {
-                const data = await res.json();
+            const { ok, data } = await apiFetch('/dashboard');
+            if (ok && data) {
                 setExtensions(data.extensions || []);
                 setRecentLogs(data.recent_logs || []);
-                setGithubConfigured(data.github_configured || false);
+                setGithubConfigured(Boolean(data.github_configured));
                 setGithubUser(data.github_user || null);
+                setRateLimit(data.rate_limit || null);
                 setMaskedPat(data.masked_pat || '');
                 setWebhookUrl(data.webhook_url || '');
                 setWebhookSecret(data.webhook_secret || '');
-            } else if (res.status === 404) {
-                // Try fallback route
-                const fallback = await fetch('/api/admin/extensions/github-manager/dashboard', {
-                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': getCsrfToken() }
-                });
-                if (fallback.ok) {
-                    const data = await fallback.json();
-                    setExtensions(data.extensions || []);
-                    setRecentLogs(data.recent_logs || []);
-                    setGithubConfigured(data.github_configured || false);
-                    setGithubUser(data.github_user || null);
-                    setMaskedPat(data.masked_pat || '');
-                    setWebhookUrl(data.webhook_url || '');
-                    setWebhookSecret(data.webhook_secret || '');
+                if (data.default_branch) {
+                    setDefaultBranchInput(data.default_branch);
+                }
+                if (typeof data.auto_backup === 'boolean') {
+                    setAutoBackup(data.auto_backup);
                 }
             }
         } catch (e: any) {
@@ -173,27 +279,72 @@ export default function AdminGithubManagerScreen() {
         } finally {
             setLoading(false);
         }
-    };
+    }, [apiFetch]);
 
     useEffect(() => {
         fetchDashboard();
-    }, []);
+    }, [fetchDashboard]);
+
+    // Detect Repo & All Trees Before Install
+    const runDetectRepo = useCallback(async (repo: string, branch: string, repoPath: string) => {
+        if (!repo.trim()) {
+            toast.error('Please enter a GitHub repository (e.g. owner/repo or a /tree/branch/path URL).');
+            return;
+        }
+
+        try {
+            setDetecting(true);
+            setDetectedData(null);
+            setSelectedTreePaths([]);
+
+            const { ok, data } = await apiFetch('/detect-repo', {
+                method: 'POST',
+                body: JSON.stringify({
+                    repo: repo.trim(),
+                    branch: branch.trim() || undefined,
+                    repo_path: repoPath.trim() || undefined,
+                }),
+            });
+
+            if (ok && data.success) {
+                setDetectedData(data);
+                if (data.branch) {
+                    setInstallBranchInput(data.branch);
+                }
+                if (typeof data.repo_path === 'string' && data.repo_path !== '') {
+                    setInstallPathInput(data.repo_path);
+                }
+
+                const entries: DetectedExtensionEntry[] = data.detection?.extensions || [];
+                const validNotInstalled = entries
+                    .filter((e) => e.valid && !e.same_source)
+                    .map((e) => e.repo_path);
+                setSelectedTreePaths(validNotInstalled);
+
+                if (entries.length > 1) {
+                    toast.success(`Found ${entries.length} extensions across trees in ${data.repo?.full_name || repo}!`);
+                } else if (data.detection?.found) {
+                    toast.success('Extension repository detected and validated!');
+                } else {
+                    toast.warning(data.detection?.error || 'No valid extension.json detected.');
+                }
+            } else {
+                toast.error(data.error || 'Failed to detect extension in repository.');
+            }
+        } catch (e: any) {
+            toast.error(e.message || 'Error probing repository.');
+        } finally {
+            setDetecting(false);
+        }
+    }, [apiFetch]);
 
     // 1-Click Check Updates
     const handleCheckAllUpdates = async () => {
         try {
             setCheckingUpdates(true);
-            const res = await fetch('/api/admin/extensions/github-extension-manager/check-updates', {
-                method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
-            });
-            const data = await res.json();
-            if (data.success) {
-                toast.success(`Check complete! Found ${data.updates_found} update(s) across ${data.total_checked} tracked repositories.`);
+            const { ok, data } = await apiFetch('/check-updates', { method: 'POST' });
+            if (ok && data.success) {
+                toast.success(`Check complete! Found ${data.updates_found} update(s) across ${data.total_checked} tracked extension(s).`);
                 fetchDashboard();
             } else {
                 toast.error(data.error || 'Failed to check updates.');
@@ -210,16 +361,8 @@ export default function AdminGithubManagerScreen() {
         if (!ext.repo_id) return;
         try {
             setUpdatingId(ext.id);
-            const res = await fetch(`/api/admin/extensions/github-extension-manager/update-repo/${ext.repo_id}`, {
-                method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
-            });
-            const data = await res.json();
-            if (data.success) {
+            const { ok, data } = await apiFetch(`/update-repo/${ext.repo_id}`, { method: 'POST' });
+            if (ok && data.success) {
                 toast.success(`Extension '${ext.name}' updated successfully!`);
                 if (data.deployment?.output) {
                     setConsoleTitle(`Deployment Output: ${ext.name}`);
@@ -239,14 +382,14 @@ export default function AdminGithubManagerScreen() {
 
     // Safe sequential batch update of all extensions with updates available
     const handleUpdateAllExtensions = async () => {
-        const toUpdate = extensions.filter(e => e.has_update && e.repo_id);
+        const toUpdate = extensions.filter((e) => e.has_update && e.repo_id);
         if (toUpdate.length === 0) {
             toast.info('No extensions currently have updates pending.');
             return;
         }
 
         const confirmed = window.confirm(
-            `Safe Batch Update: Are you sure you want to update all ${toUpdate.length} extensions sequentially?\n\nThis will download the latest commits, execute database migrations, touch public assets, and flush panel caches cleanly one by one.`
+            `Safe Batch Update: Are you sure you want to update all ${toUpdate.length} extensions sequentially?\n\nThis will back up existing files (if enabled), download the latest commits, execute database migrations, sync public assets, and flush panel caches cleanly one by one.`
         );
         if (!confirmed) return;
 
@@ -267,35 +410,16 @@ export default function AdminGithubManagerScreen() {
             setUpdatingId(ext.id);
 
             try {
-                let res = await fetch(`/api/admin/extensions/github-extension-manager/update-repo/${ext.repo_id}`, {
-                    method: 'POST',
-                    headers: {
-                        'Accept': 'application/json',
-                        'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': getCsrfToken(),
-                    },
-                });
-
-                if (res.status === 404) {
-                    res = await fetch(`/api/admin/extensions/github-manager/update-repo/${ext.repo_id}`, {
-                        method: 'POST',
-                        headers: {
-                            'Accept': 'application/json',
-                            'Content-Type': 'application/json',
-                            'X-CSRF-TOKEN': getCsrfToken(),
-                        },
-                    });
-                }
-
-                const data = await res.json().catch(() => ({ success: false, error: 'Malformed response from server' }));
-                if (res.ok && data.success) {
+                const { ok, status, data } = await apiFetch(`/update-repo/${ext.repo_id}`, { method: 'POST' });
+                if (ok && data.success) {
                     successCount++;
                     const sha = data.deployment?.commit ? data.deployment.commit.slice(0, 7) : 'latest';
-                    logs.push(`✓ [${i + 1}/${toUpdate.length}] ${ext.name} (commit: ${sha}) -> Successfully updated!`);
+                    const treeLabel = ext.repo_path ? ` [tree: ${ext.repo_path}]` : '';
+                    logs.push(`✓ [${i + 1}/${toUpdate.length}] ${ext.name}${treeLabel} (commit: ${sha}) -> Successfully updated!`);
                 } else {
                     failCount++;
                     failedNames.push(ext.name);
-                    logs.push(`✗ [${i + 1}/${toUpdate.length}] ${ext.name} -> Failed: ${data.error || 'HTTP ' + res.status}`);
+                    logs.push(`✗ [${i + 1}/${toUpdate.length}] ${ext.name} -> Failed: ${data.error || 'HTTP ' + status}`);
                 }
             } catch (err: any) {
                 failCount++;
@@ -314,7 +438,7 @@ export default function AdminGithubManagerScreen() {
         await fetchDashboard();
 
         if (failCount === 0) {
-            toast.success(`🎉 All ${successCount} extensions were successfully updated!`);
+            toast.success(`All ${successCount} extensions were successfully updated!`);
         } else {
             toast.warning(`Batch completed: ${successCount} updated, ${failCount} failed (${failedNames.join(', ')}).`);
         }
@@ -328,20 +452,14 @@ export default function AdminGithubManagerScreen() {
     const handleToggleAutoDeploy = async (ext: ExtensionItem) => {
         if (!ext.repo_id) return;
         try {
-            const res = await fetch(`/api/admin/extensions/github-extension-manager/toggle-auto-deploy/${ext.repo_id}`, {
-                method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
-            });
-            const data = await res.json();
-            if (data.success) {
+            const { ok, data } = await apiFetch(`/toggle-auto-deploy/${ext.repo_id}`, { method: 'POST' });
+            if (ok && data.success) {
                 toast.success(data.message);
-                setExtensions(prev => prev.map(item => item.id === ext.id ? { ...item, auto_deploy: data.auto_deploy } : item));
+                setExtensions((prev) => prev.map((item) => item.id === ext.id ? { ...item, auto_deploy: data.auto_deploy } : item));
+            } else {
+                toast.error(data.error || 'Failed to toggle auto-deploy.');
             }
-        } catch (e: any) {
+        } catch {
             toast.error('Failed to toggle auto-deploy.');
         }
     };
@@ -349,46 +467,33 @@ export default function AdminGithubManagerScreen() {
     // Unlink Repo
     const handleUnlink = async (ext: ExtensionItem) => {
         if (!ext.repo_id) return;
-        if (!confirm(`Are you sure you want to stop tracking '${ext.name}' on GitHub? Existing extension files will NOT be deleted.`)) return;
+        if (!window.confirm(`Are you sure you want to stop tracking '${ext.name}' on GitHub? Existing extension files will NOT be deleted.`)) return;
 
         try {
-            const res = await fetch(`/api/admin/extensions/github-extension-manager/unlink-repo/${ext.repo_id}`, {
-                method: 'DELETE',
-                headers: {
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
-            });
-            const data = await res.json();
-            if (data.success) {
+            const { ok, data } = await apiFetch(`/unlink-repo/${ext.repo_id}`, { method: 'DELETE' });
+            if (ok && data.success) {
                 toast.success(`Unlinked repository for '${ext.name}'.`);
                 fetchDashboard();
+            } else {
+                toast.error(data.error || 'Failed to unlink repository.');
             }
-        } catch (e: any) {
+        } catch {
             toast.error('Failed to unlink repository.');
         }
     };
 
     // Toggle Extension State (Enable / Disable)
-    const [togglingId, setTogglingId] = useState<string | null>(null);
-
     const handleToggleExtension = async (ext: ExtensionItem) => {
         const willEnable = ext.is_enabled === false;
         try {
             setTogglingId(ext.id);
-            const res = await fetch(`/api/admin/extensions/github-extension-manager/toggle-extension/${ext.id}`, {
+            const { ok, data } = await apiFetch(`/toggle-extension/${encodeURIComponent(ext.id)}`, {
                 method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
                 body: JSON.stringify({ enabled: willEnable }),
             });
-            const data = await res.json();
-            if (data.success) {
+            if (ok && data.success) {
                 toast.success(data.message || `Extension '${ext.name}' ${willEnable ? 'enabled' : 'disabled'}.`);
-                setExtensions(prev => prev.map(e => e.id === ext.id ? { ...e, is_enabled: willEnable } : e));
+                setExtensions((prev) => prev.map((e) => e.id === ext.id ? { ...e, is_enabled: willEnable } : e));
                 if (data.output && Array.isArray(data.output)) {
                     setConsoleTitle(`${willEnable ? 'Enable' : 'Disable'} Output: ${ext.name}`);
                     setConsoleOutput(data.output.join('\n'));
@@ -403,78 +508,93 @@ export default function AdminGithubManagerScreen() {
         }
     };
 
-    // Detect Repo Before Install
-    const handleDetectRepo = async () => {
-        if (!installRepoInput.trim()) {
-            toast.error('Please enter a GitHub repository (e.g. owner/repo).');
-            return;
-        }
-
-        try {
-            setDetecting(true);
-            setDetectedData(null);
-            const res = await fetch('/api/admin/extensions/github-extension-manager/detect-repo', {
-                method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
-                body: JSON.stringify({
-                    repo: installRepoInput.trim(),
-                    branch: installBranchInput.trim() || 'main',
-                }),
-            });
-            const data = await res.json();
-            if (data.success) {
-                setDetectedData(data);
-                toast.success('Extension repository detected and validated!');
-            } else {
-                toast.error(data.error || 'Failed to detect extension in repository.');
-            }
-        } catch (e: any) {
-            toast.error(e.message || 'Error probing repository.');
-        } finally {
-            setDetecting(false);
-        }
-    };
-
-    // 1-Click Install
-    const handleInstallRepo = async () => {
+    // Install single extension (optionally targeting a specific tree path)
+    const handleInstallRepo = async (overrideRepoPath?: string, stayOnTab = false) => {
         if (!installRepoInput.trim()) return;
+        const targetPath = overrideRepoPath !== undefined ? overrideRepoPath : installPathInput.trim();
 
         try {
             setInstalling(true);
-            const res = await fetch('/api/admin/extensions/github-extension-manager/install-repo', {
+            setInstallingPath(targetPath);
+            const { ok, data } = await apiFetch('/install-repo', {
                 method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
                 body: JSON.stringify({
                     repo: installRepoInput.trim(),
-                    branch: installBranchInput.trim() || 'main',
+                    branch: installBranchInput.trim() || undefined,
+                    repo_path: targetPath || undefined,
                     auto_deploy: installAutoDeploy,
                 }),
             });
-            const data = await res.json();
-            if (data.success) {
+            if (ok && data.success) {
                 toast.success(data.message || 'Extension installed successfully!');
                 if (data.deployment?.output) {
                     setConsoleTitle(`Installation Output: ${data.deployment.extension_name}`);
                     setConsoleOutput(data.deployment.output);
                     setConsoleModalOpen(true);
                 }
-                setInstallRepoInput('');
-                setDetectedData(null);
-                fetchDashboard();
-                setActiveTab('installed');
+                await fetchDashboard();
+                if (stayOnTab) {
+                    // Refresh detection state so newly installed tree is marked as Installed
+                    await runDetectRepo(installRepoInput, installBranchInput, '');
+                } else {
+                    setInstallRepoInput('');
+                    setInstallPathInput('');
+                    setDetectedData(null);
+                    setSelectedTreePaths([]);
+                    setActiveTab('installed');
+                }
             } else {
                 toast.error(data.error || 'Installation failed.');
             }
         } catch (e: any) {
             toast.error(e.message || 'Error during installation.');
+        } finally {
+            setInstalling(false);
+            setInstallingPath(null);
+        }
+    };
+
+    // Batch install multiple selected trees from the same repo & branch
+    const handleInstallSelectedTrees = async () => {
+        if (!installRepoInput.trim() || selectedTreePaths.length === 0) return;
+
+        try {
+            setInstalling(true);
+            const { ok, data } = await apiFetch('/install-batch', {
+                method: 'POST',
+                body: JSON.stringify({
+                    repo: installRepoInput.trim(),
+                    branch: installBranchInput.trim() || undefined,
+                    auto_deploy: installAutoDeploy,
+                    paths: selectedTreePaths,
+                }),
+            });
+
+            const installedList: any[] = data.installed || [];
+            const failedList: any[] = data.failed || [];
+            const lines: string[] = [
+                `Multi-tree install from ${installRepoInput.trim()} (branch: ${installBranchInput.trim() || 'default'})`,
+                '--------------------------------------------------------------------------------',
+                ...installedList.map((d) => `✓ ${d.extension_name} (${d.extension_id}) [tree: ${d.repo_path || '/'}] -> Installed!`),
+                ...failedList.map((f) => `✗ [tree: ${f.repo_path || '/'}] -> Failed: ${f.error}`),
+            ];
+
+            setConsoleTitle(`Multi-Tree Install Report (${installedList.length} Installed, ${failedList.length} Failed)`);
+            setConsoleOutput(lines.join('\n'));
+            setConsoleModalOpen(true);
+
+            if (ok && data.success) {
+                toast.success(data.message || `Installed ${installedList.length} extension(s)!`);
+            } else if (installedList.length > 0) {
+                toast.warning(data.message || `Installed ${installedList.length}, failed ${failedList.length}.`);
+            } else {
+                toast.error(data.error || data.message || 'Multi-tree installation failed.');
+            }
+
+            await fetchDashboard();
+            await runDetectRepo(installRepoInput, installBranchInput, '');
+        } catch (e: any) {
+            toast.error(e.message || 'Error during multi-tree installation.');
         } finally {
             setInstalling(false);
         }
@@ -484,14 +604,8 @@ export default function AdminGithubManagerScreen() {
     const handleScanGithub = async () => {
         try {
             setScanning(true);
-            const res = await fetch('/api/admin/extensions/github-extension-manager/scan-github', {
-                headers: {
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
-            });
-            const data = await res.json();
-            if (data.success) {
+            const { ok, data } = await apiFetch('/scan-github');
+            if (ok && data.success) {
                 setScannedRepos(data.repositories || []);
                 toast.success(`Found ${data.repositories?.length || 0} repositories in your GitHub account.`);
             } else {
@@ -510,25 +624,22 @@ export default function AdminGithubManagerScreen() {
 
         try {
             setLinking(true);
-            const res = await fetch('/api/admin/extensions/github-extension-manager/link-existing', {
+            const { ok, data } = await apiFetch('/link-existing', {
                 method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
                 body: JSON.stringify({
                     extension_id: linkTargetExt.id,
                     repo: linkRepoInput.trim(),
-                    branch: linkBranchInput.trim() || 'main',
+                    branch: linkBranchInput.trim() || undefined,
+                    repo_path: linkPathInput.trim() || undefined,
                     auto_deploy: linkAutoDeploy,
                 }),
             });
-            const data = await res.json();
-            if (data.success) {
+            if (ok && data.success) {
                 toast.success(data.message);
                 setLinkModalOpen(false);
                 setLinkRepoInput('');
+                setLinkBranchInput('');
+                setLinkPathInput('');
                 fetchDashboard();
             } else {
                 toast.error(data.error || 'Failed to link repository.');
@@ -540,26 +651,59 @@ export default function AdminGithubManagerScreen() {
         }
     };
 
+    // Clear Deployment Logs
+    const handleClearLogs = async () => {
+        if (!window.confirm('Clear all deployment audit logs? This action cannot be undone.')) return;
+        try {
+            setClearingLogs(true);
+            const { ok, data } = await apiFetch('/logs', { method: 'DELETE' });
+            if (ok && data.success) {
+                setRecentLogs([]);
+                toast.success(data.message || 'Logs cleared.');
+            } else {
+                toast.error(data.error || 'Failed to clear logs.');
+            }
+        } catch {
+            toast.error('Error clearing logs.');
+        } finally {
+            setClearingLogs(false);
+        }
+    };
+
+    // Regenerate Webhook Secret
+    const handleRegenerateSecret = async () => {
+        if (!window.confirm('Generate a new webhook secret? Existing GitHub webhooks will stop authenticating until you update their secret.')) return;
+        try {
+            setRegeneratingSecret(true);
+            const { ok, data } = await apiFetch('/regenerate-webhook-secret', { method: 'POST' });
+            if (ok && data.success) {
+                setWebhookSecret(data.webhook_secret || '');
+                setShowWebhookSecret(true);
+                toast.success(data.message || 'New webhook secret generated.');
+            } else {
+                toast.error(data.error || 'Failed to regenerate secret.');
+            }
+        } catch {
+            toast.error('Error regenerating webhook secret.');
+        } finally {
+            setRegeneratingSecret(false);
+        }
+    };
+
     // Save Settings
     const handleSaveSettings = async () => {
         try {
             setSavingSettings(true);
-            const res = await fetch('/api/admin/extensions/github-extension-manager/settings', {
+            const { ok, data } = await apiFetch('/settings', {
                 method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
                 body: JSON.stringify({
                     github_pat: patInput.trim() || undefined,
-                    webhook_secret: webhookSecret.trim() || undefined,
                     default_branch: defaultBranchInput.trim() || undefined,
+                    auto_backup: autoBackup,
                 }),
             });
-            const data = await res.json();
-            if (data.success) {
-                toast.success('Settings saved successfully!');
+            if (ok && data.success) {
+                toast.success(data.message || 'Settings saved successfully!');
                 setPatInput('');
                 fetchDashboard();
             } else {
@@ -572,25 +716,46 @@ export default function AdminGithubManagerScreen() {
         }
     };
 
+    // Clear stored PAT
+    const handleClearPat = async () => {
+        if (!window.confirm('Remove the stored GitHub Personal Access Token? Private repositories will no longer be accessible.')) return;
+        try {
+            setClearingPat(true);
+            const { ok, data } = await apiFetch('/settings', {
+                method: 'POST',
+                body: JSON.stringify({ clear_pat: true }),
+            });
+            if (ok && data.success) {
+                setPatInput('');
+                setMaskedPat('');
+                setGithubUser(null);
+                setGithubConfigured(false);
+                toast.success('Stored GitHub token removed.');
+                fetchDashboard();
+            } else {
+                toast.error(data.error || 'Failed to remove token.');
+            }
+        } catch {
+            toast.error('Network error while removing token.');
+        } finally {
+            setClearingPat(false);
+        }
+    };
+
     // Test PAT connection
     const handleVerifyPat = async () => {
         try {
             setVerifyingPat(true);
-            const res = await fetch('/api/admin/extensions/github-extension-manager/test-connection', {
+            const { ok, data } = await apiFetch('/test-connection', {
                 method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': getCsrfToken(),
-                },
                 body: JSON.stringify({
                     github_pat: patInput.trim() || undefined,
                 }),
             });
-            const data = await res.json();
-            if (data.success) {
+            if (ok && data.success) {
                 toast.success(`Connected to GitHub successfully as @${data.user?.login}!`);
                 setGithubUser(data.user);
+                setRateLimit(data.rate_limit || null);
                 setGithubConfigured(true);
             } else {
                 toast.error(data.error || 'Authentication failed. Check your token.');
@@ -602,16 +767,38 @@ export default function AdminGithubManagerScreen() {
         }
     };
 
-    const copyToClipboard = (text: string, type: 'webhook' | 'secret') => {
-        navigator.clipboard.writeText(text);
-        if (type === 'webhook') {
-            setCopiedWebhook(true);
-            setTimeout(() => setCopiedWebhook(false), 2000);
-        } else {
-            setCopiedSecret(true);
-            setTimeout(() => setCopiedSecret(false), 2000);
+    const copyToClipboard = async (text: string, type: 'webhook' | 'secret') => {
+        if (!text) return;
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            if (type === 'webhook') {
+                setCopiedWebhook(true);
+                setTimeout(() => setCopiedWebhook(false), 2000);
+            } else {
+                setCopiedSecret(true);
+                setTimeout(() => setCopiedSecret(false), 2000);
+            }
+            toast.success('Copied to clipboard!');
+        } catch {
+            toast.error('Unable to copy automatically. Please select and copy manually.');
         }
-        toast.success('Copied to clipboard!');
+    };
+
+    const toggleTreeSelection = (repoPath: string) => {
+        setSelectedTreePaths((prev) =>
+            prev.includes(repoPath) ? prev.filter((p) => p !== repoPath) : [...prev, repoPath]
+        );
     };
 
     if (!isRootAdmin) {
@@ -630,7 +817,10 @@ export default function AdminGithubManagerScreen() {
         );
     }
 
-    const updatesCount = extensions.filter(e => e.has_update).length;
+    const updatesCount = extensions.filter((e) => e.has_update).length;
+    const detectedEntries: DetectedExtensionEntry[] = detectedData?.detection?.extensions || [];
+    const detectedBranches: BranchEntry[] = detectedData?.branches || [];
+    const selectableEntries = detectedEntries.filter((e) => e.valid);
 
     return (
         <div className="pgh-container">
@@ -644,7 +834,7 @@ export default function AdminGithubManagerScreen() {
                     </div>
                     <div>
                         <h1 className="pgh-title">GitHub Extension Hub</h1>
-                        <p className="pgh-subtitle">Manage, install, auto-detect, and continuously auto-deploy panel extensions directly from GitHub.</p>
+                        <p className="pgh-subtitle">Manage, install multiple extensions across trees &amp; branches, and auto-deploy directly from GitHub.</p>
                     </div>
                 </div>
 
@@ -652,9 +842,14 @@ export default function AdminGithubManagerScreen() {
                     {githubUser ? (
                         <div className="pgh-user-pill">
                             {githubUser.avatar_url && (
-                                <img src={githubUser.avatar_url} alt={githubUser.login} className="pgh-user-avatar" />
+                                <img src={safeExternalUrl(githubUser.avatar_url)} alt={githubUser.login} className="pgh-user-avatar" />
                             )}
                             <span>@{githubUser.login}</span>
+                            {rateLimit?.remaining !== null && rateLimit?.remaining !== undefined && (
+                                <span className="pgh-rate-pill" title="GitHub API rate limit remaining">
+                                    {rateLimit.remaining}/{rateLimit.limit ?? '?'}
+                                </span>
+                            )}
                             <span className="pgh-badge pgh-badge-green" style={{ fontSize: 10 }}>Connected</span>
                         </div>
                     ) : (
@@ -669,19 +864,9 @@ export default function AdminGithubManagerScreen() {
 
                     {updatesCount > 0 && (
                         <button
-                            className="pgh-btn"
+                            className="pgh-btn pgh-btn-primary"
                             onClick={handleUpdateAllExtensions}
                             disabled={updatingAll || checkingUpdates}
-                            style={{
-                                background: 'var(--pgh-primary, #3b82f6)',
-                                color: 'var(--pgh-primary-foreground, #ffffff)',
-                                border: 'none',
-                                fontWeight: 600,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '8px',
-                                boxShadow: '0 2px 10px color-mix(in srgb, var(--pgh-primary, #3b82f6) 30%, transparent)',
-                            }}
                         >
                             {updatingAll ? (
                                 <>
@@ -731,7 +916,7 @@ export default function AdminGithubManagerScreen() {
                 <div className="pgh-stat-card">
                     <div>
                         <p className="pgh-stat-label">Tracked on GitHub</p>
-                        <p className="pgh-stat-value">{extensions.filter(e => e.is_tracked).length}</p>
+                        <p className="pgh-stat-value">{extensions.filter((e) => e.is_tracked).length}</p>
                     </div>
                     <div className="pgh-stat-icon-wrap pgh-icon-purple">
                         <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -743,7 +928,7 @@ export default function AdminGithubManagerScreen() {
                 <div className="pgh-stat-card">
                     <div>
                         <p className="pgh-stat-label">Updates Available</p>
-                        <p className="pgh-stat-value" style={{ color: updatesCount > 0 ? '#f59e0b' : '#ffffff' }}>
+                        <p className="pgh-stat-value" style={{ color: updatesCount > 0 ? '#f59e0b' : 'var(--pgh-text)' }}>
                             {updatesCount}
                         </p>
                     </div>
@@ -757,7 +942,7 @@ export default function AdminGithubManagerScreen() {
                 <div className="pgh-stat-card">
                     <div>
                         <p className="pgh-stat-label">Auto-Deploy Active</p>
-                        <p className="pgh-stat-value">{extensions.filter(e => e.auto_deploy).length}</p>
+                        <p className="pgh-stat-value">{extensions.filter((e) => e.auto_deploy).length}</p>
                     </div>
                     <div className="pgh-stat-icon-wrap pgh-icon-green">
                         <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -776,7 +961,7 @@ export default function AdminGithubManagerScreen() {
                     <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                     </svg>
-                    Installed & Tracked
+                    Installed &amp; Tracked
                     <span className="pgh-tab-badge">{extensions.length}</span>
                     {updatesCount > 0 && <span className="pgh-tab-badge badge-amber">{updatesCount} Update</span>}
                 </button>
@@ -795,7 +980,7 @@ export default function AdminGithubManagerScreen() {
                     className={`pgh-tab-btn ${activeTab === 'discover' ? 'active' : ''}`}
                     onClick={() => {
                         setActiveTab('discover');
-                        if (scannedRepos.length === 0) handleScanGithub();
+                        if (scannedRepos.length === 0 && githubConfigured) handleScanGithub();
                     }}
                 >
                     <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -811,7 +996,7 @@ export default function AdminGithubManagerScreen() {
                     <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                     </svg>
-                    Webhooks & Auto-Deploy
+                    Webhooks &amp; Auto-Deploy
                 </button>
 
                 <button
@@ -832,7 +1017,7 @@ export default function AdminGithubManagerScreen() {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                     </svg>
-                    Settings & PAT
+                    Settings &amp; PAT
                 </button>
             </div>
 
@@ -871,15 +1056,12 @@ export default function AdminGithubManagerScreen() {
                                                 <h4 className="pgh-batch-title">
                                                     {updatesCount} Extension {updatesCount === 1 ? 'Update' : 'Updates'} Available
                                                 </h4>
-                                                <span className="pgh-batch-tag">
-                                                    Ready to Deploy
-                                                </span>
+                                                <span className="pgh-batch-tag">Ready to Deploy</span>
                                             </div>
                                             <p className="pgh-batch-desc">
-                                                {updatingAll 
+                                                {updatingAll
                                                     ? `Safely updating (${batchProgress.current}/${batchProgress.total}): ${batchProgress.currentName}...`
-                                                    : `There are ${updatesCount} extensions with pending upstream commits. You can safely deploy all of them sequentially in one click.`
-                                                }
+                                                    : `There are ${updatesCount} extensions with pending upstream commits. You can safely deploy all of them sequentially in one click.`}
                                             </p>
                                             {updatingAll && (
                                                 <div className="pgh-batch-progress-bar">
@@ -919,6 +1101,7 @@ export default function AdminGithubManagerScreen() {
                             <div className="pgh-ext-grid">
                                 {extensions.map((ext) => {
                                     const isUpdating = updatingId === ext.id;
+                                    const treeUrl = buildGithubTreeUrl(ext.repo_name, ext.branch, ext.repo_path);
                                     return (
                                         <div
                                             key={ext.id}
@@ -939,12 +1122,7 @@ export default function AdminGithubManagerScreen() {
                                                                 {ext.is_enabled !== false ? 'Active' : 'Disabled'}
                                                             </span>
                                                             {ext.is_tracked ? (
-                                                                <span className="pgh-badge pgh-badge-blue">
-                                                                    <svg width="10" height="10" fill="currentColor" viewBox="0 0 24 24">
-                                                                        <path fillRule="evenodd" clipRule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
-                                                                    </svg>
-                                                                    Tracked
-                                                                </span>
+                                                                <span className="pgh-badge pgh-badge-blue">Tracked</span>
                                                             ) : (
                                                                 <span className="pgh-badge pgh-badge-muted">Local Only</span>
                                                             )}
@@ -958,7 +1136,7 @@ export default function AdminGithubManagerScreen() {
                                                         <div className="pgh-tracking-row">
                                                             <span style={{ color: 'var(--pgh-text-dim)' }}>Repository:</span>
                                                             <a
-                                                                href={`https://github.com/${ext.repo_name}`}
+                                                                href={treeUrl}
                                                                 target="_blank"
                                                                 rel="noopener noreferrer"
                                                                 className="pgh-repo-link"
@@ -970,6 +1148,11 @@ export default function AdminGithubManagerScreen() {
                                                                 )}
                                                                 {ext.repo_name}
                                                                 <span className="pgh-badge pgh-badge-muted" style={{ fontSize: 10 }}>{ext.branch || 'main'}</span>
+                                                                {ext.repo_path && (
+                                                                    <span className="pgh-badge pgh-badge-purple" style={{ fontSize: 10 }}>
+                                                                        tree: {ext.repo_path}
+                                                                    </span>
+                                                                )}
                                                             </a>
                                                         </div>
 
@@ -979,6 +1162,14 @@ export default function AdminGithubManagerScreen() {
                                                                 {ext.current_commit ? ext.current_commit.substring(0, 7) : 'Unknown'}
                                                             </span>
                                                         </div>
+
+                                                        {ext.last_error && (
+                                                            <div className="pgh-tracking-row" style={{ marginTop: 6 }}>
+                                                                <span style={{ color: 'var(--pgh-danger)', fontSize: 11 }}>
+                                                                    Last Error: {ext.last_error}
+                                                                </span>
+                                                            </div>
+                                                        )}
 
                                                         {ext.has_update && (
                                                             <div className="pgh-update-callout">
@@ -1009,13 +1200,12 @@ export default function AdminGithubManagerScreen() {
                                                             className="pgh-btn pgh-btn-secondary pgh-btn-sm"
                                                             onClick={() => {
                                                                 setLinkTargetExt(ext);
+                                                                setLinkBranchInput(defaultBranchInput || '');
+                                                                setLinkPathInput('');
                                                                 setLinkModalOpen(true);
                                                             }}
                                                             disabled={updatingAll}
                                                         >
-                                                            <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                                                            </svg>
                                                             Link to GitHub Repository
                                                         </button>
                                                     </div>
@@ -1024,8 +1214,8 @@ export default function AdminGithubManagerScreen() {
 
                                             <div className="pgh-ext-actions">
                                                 {ext.is_tracked ? (
-                                                    <div className="pgh-switch-wrap">
-                                                        <label className="pgh-switch">
+                                                    <label className="pgh-switch-wrap">
+                                                        <span className="pgh-switch">
                                                             <input
                                                                 type="checkbox"
                                                                 checked={Boolean(ext.auto_deploy)}
@@ -1033,16 +1223,16 @@ export default function AdminGithubManagerScreen() {
                                                                 disabled={updatingAll}
                                                             />
                                                             <span className="pgh-slider" />
-                                                        </label>
+                                                        </span>
                                                         <span>Auto-Deploy on Push</span>
-                                                    </div>
+                                                    </label>
                                                 ) : (
                                                     <div style={{ fontSize: 11, color: 'var(--pgh-text-dim)' }}>
                                                         Panel Extension
                                                     </div>
                                                 )}
 
-                                                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                                                     <button
                                                         className={`pgh-btn pgh-btn-sm ${ext.is_enabled !== false ? 'pgh-btn-secondary' : 'pgh-btn-primary'}`}
                                                         onClick={() => handleToggleExtension(ext)}
@@ -1083,60 +1273,85 @@ export default function AdminGithubManagerScreen() {
                 </div>
             )}
 
-            {/* TAB 2: INSTALL FROM GITHUB */}
+            {/* TAB 2: INSTALL FROM GITHUB (WITH MULTI-TREE / MONOREPO & MULTI-BRANCH SUPPORT) */}
             {activeTab === 'install' && (
-                <div style={{ maxWidth: 800, margin: '0 auto' }}>
+                <div style={{ maxWidth: 880, margin: '0 auto' }}>
                     <div className="pgh-card">
                         <div className="pgh-card-header">
                             <div>
-                                <h3 className="pgh-card-title">Install New Extension from GitHub</h3>
-                                <p className="pgh-card-desc">Enter any public or authorized private repository to automatically detect, validate, and install the extension.</p>
+                                <h3 className="pgh-card-title">Install Extension(s) from GitHub</h3>
+                                <p className="pgh-card-desc">
+                                    Install from a single repository, a specific subdirectory tree, a different branch, or pick multiple extensions from the same monorepo.
+                                </p>
                             </div>
                         </div>
 
                         <div className="pgh-form-group">
-                            <label className="pgh-label">GitHub Repository</label>
+                            <label className="pgh-label">GitHub Repository or Tree URL</label>
                             <input
                                 type="text"
                                 className="pgh-input"
-                                placeholder="e.g. Abh1jot/pteroext-mod-manager or https://github.com/owner/repo"
+                                placeholder="owner/repo or https://github.com/owner/repo/tree/branch/subdir"
                                 value={installRepoInput}
                                 onChange={(e) => setInstallRepoInput(e.target.value)}
                             />
-                            <p className="pgh-input-hint">For private repositories, ensure you have configured your Personal Access Token in the Settings tab.</p>
+                            <p className="pgh-input-hint">
+                                Supports <code>owner/repo</code>, repo URLs, and direct <code>/tree/branch/path</code> URLs. Configure a PAT in Settings for private repositories.
+                            </p>
                         </div>
 
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                        <div className="pgh-form-grid">
                             <div className="pgh-form-group">
-                                <label className="pgh-label">Target Branch / Tag</label>
+                                <label className="pgh-label">Branch / Tag (optional)</label>
                                 <input
                                     type="text"
                                     className="pgh-input"
-                                    placeholder="main"
+                                    list="pgh-branches-list"
+                                    placeholder={`auto (default branch)`}
                                     value={installBranchInput}
                                     onChange={(e) => setInstallBranchInput(e.target.value)}
                                 />
+                                {detectedBranches.length > 0 && (
+                                    <datalist id="pgh-branches-list">
+                                        {detectedBranches.map((b) => (
+                                            <option key={b.name} value={b.name} />
+                                        ))}
+                                    </datalist>
+                                )}
+                                <p className="pgh-input-hint">Leave blank to use the repository&apos;s default branch.</p>
                             </div>
 
-                            <div className="pgh-form-group" style={{ display: 'flex', alignItems: 'center', paddingTop: 24 }}>
-                                <label className="pgh-switch-wrap">
-                                    <label className="pgh-switch">
-                                        <input
-                                            type="checkbox"
-                                            checked={installAutoDeploy}
-                                            onChange={(e) => setInstallAutoDeploy(e.target.checked)}
-                                        />
-                                        <span className="pgh-slider" />
-                                    </label>
-                                    <span style={{ color: '#ffffff', fontWeight: 600 }}>Enable Auto-Deploy on Push</span>
-                                </label>
+                            <div className="pgh-form-group">
+                                <label className="pgh-label">Tree / Subdirectory Path (optional)</label>
+                                <input
+                                    type="text"
+                                    className="pgh-input"
+                                    placeholder="e.g. packages/my-extension (blank = auto-detect)"
+                                    value={installPathInput}
+                                    onChange={(e) => setInstallPathInput(e.target.value)}
+                                />
+                                <p className="pgh-input-hint">Leave blank to scan all trees in this repo &amp; branch.</p>
                             </div>
                         </div>
 
-                        <div style={{ display: 'flex', gap: 12, marginTop: 12 }}>
+                        <div className="pgh-form-group">
+                            <label className="pgh-switch-wrap">
+                                <span className="pgh-switch">
+                                    <input
+                                        type="checkbox"
+                                        checked={installAutoDeploy}
+                                        onChange={(e) => setInstallAutoDeploy(e.target.checked)}
+                                    />
+                                    <span className="pgh-slider" />
+                                </span>
+                                <span style={{ color: 'var(--pgh-text)', fontWeight: 600 }}>Enable Auto-Deploy on Push</span>
+                            </label>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
                             <button
                                 className="pgh-btn pgh-btn-secondary"
-                                onClick={handleDetectRepo}
+                                onClick={() => runDetectRepo(installRepoInput, installBranchInput, installPathInput)}
                                 disabled={detecting || !installRepoInput.trim()}
                             >
                                 {detecting ? <span className="pgh-spinner" /> : (
@@ -1144,78 +1359,218 @@ export default function AdminGithubManagerScreen() {
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                                     </svg>
                                 )}
-                                Detect & Inspect Extension
+                                Detect Trees &amp; Inspect
                             </button>
 
                             <button
                                 className="pgh-btn pgh-btn-primary"
-                                onClick={handleInstallRepo}
+                                onClick={() => handleInstallRepo()}
                                 disabled={installing || !installRepoInput.trim()}
                             >
-                                {installing ? <span className="pgh-spinner" /> : (
+                                {installing && installingPath === installPathInput.trim() ? <span className="pgh-spinner" /> : (
                                     <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                                     </svg>
                                 )}
-                                Install Extension Directly
+                                Install Directly
                             </button>
                         </div>
 
-                        {/* Live Detection Preview */}
+                        {/* Live Detection Preview (Single OR Multi-Tree Picker) */}
                         {detectedData && (
                             <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid var(--pgh-border)' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                                    <span className="pgh-badge pgh-badge-green">Manifest Verified</span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                                    {detectedData.detection?.found ? (
+                                        <span className="pgh-badge pgh-badge-green">
+                                            {detectedEntries.length > 1
+                                                ? `${detectedEntries.length} Extensions Found`
+                                                : 'Manifest Verified'}
+                                        </span>
+                                    ) : (
+                                        <span className="pgh-badge pgh-badge-danger">No Valid Manifest</span>
+                                    )}
+                                    <span className="pgh-badge pgh-badge-muted">
+                                        branch: {detectedData.branch}
+                                    </span>
+                                    {detectedData.repo?.private ? (
+                                        <span className="pgh-badge pgh-badge-amber">Private</span>
+                                    ) : (
+                                        <span className="pgh-badge pgh-badge-muted">Public</span>
+                                    )}
                                     <span style={{ fontSize: 13, color: 'var(--pgh-text-muted)' }}>
                                         Commit: {detectedData.commit?.short_sha} by {detectedData.commit?.author}
                                     </span>
                                 </div>
 
-                                <div className="pgh-tracking-box" style={{ padding: 18 }}>
-                                    <h4 style={{ margin: '0 0 6px 0', color: '#ffffff', fontSize: 16 }}>
-                                        {detectedData.detection?.manifest?.name || 'Unnamed Extension'}
-                                    </h4>
-                                    <p style={{ margin: '0 0 12px 0', color: 'var(--pgh-text-muted)', fontSize: 13 }}>
-                                        {detectedData.detection?.manifest?.description || 'No description in manifest.'}
+                                {detectedData.detection?.truncated && (
+                                    <p style={{ fontSize: 12, color: 'var(--pgh-warning)', marginBottom: 12 }}>
+                                        Repository tree is very large and was truncated by GitHub. Enter a specific Tree / Subdirectory Path above to inspect nested folders directly.
                                     </p>
+                                )}
 
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, fontSize: 12 }}>
-                                        <div>
-                                            <span style={{ color: 'var(--pgh-text-dim)' }}>Extension ID:</span>
-                                            <p style={{ margin: '2px 0 0 0', fontWeight: 600, color: '#38bdf8' }}>
-                                                {detectedData.detection?.manifest?.id}
-                                            </p>
+                                {detectedEntries.length > 1 ? (
+                                    <>
+                                        <div className="pgh-tree-toolbar">
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                                                <strong style={{ fontSize: 13, color: 'var(--pgh-text)' }}>
+                                                    Select trees to install from {detectedData.repo?.full_name}@{detectedData.branch}:
+                                                </strong>
+                                                <button
+                                                    className="pgh-btn pgh-btn-secondary pgh-btn-sm"
+                                                    onClick={() => setSelectedTreePaths(selectableEntries.map((e) => e.repo_path))}
+                                                >
+                                                    Select All
+                                                </button>
+                                                <button
+                                                    className="pgh-btn pgh-btn-secondary pgh-btn-sm"
+                                                    onClick={() => setSelectedTreePaths([])}
+                                                >
+                                                    Clear
+                                                </button>
+                                            </div>
+                                            <button
+                                                className="pgh-btn pgh-btn-primary pgh-btn-sm"
+                                                disabled={installing || selectedTreePaths.length === 0}
+                                                onClick={handleInstallSelectedTrees}
+                                            >
+                                                {installing ? <span className="pgh-spinner" /> : `Install Selected (${selectedTreePaths.length})`}
+                                            </button>
                                         </div>
-                                        <div>
-                                            <span style={{ color: 'var(--pgh-text-dim)' }}>Version:</span>
-                                            <p style={{ margin: '2px 0 0 0', fontWeight: 600, color: '#ffffff' }}>
-                                                v{detectedData.detection?.manifest?.version}
-                                            </p>
-                                        </div>
-                                        <div>
-                                            <span style={{ color: 'var(--pgh-text-dim)' }}>Author:</span>
-                                            <p style={{ margin: '2px 0 0 0', fontWeight: 600, color: '#ffffff' }}>
-                                                {detectedData.detection?.manifest?.author || 'Unknown'}
-                                            </p>
-                                        </div>
-                                        <div>
-                                            <span style={{ color: 'var(--pgh-text-dim)' }}>Visibility:</span>
-                                            <p style={{ margin: '2px 0 0 0', fontWeight: 600, color: detectedData.repo?.private ? '#f59e0b' : '#10b981' }}>
-                                                {detectedData.repo?.private ? 'Private Repository' : 'Public Repository'}
-                                            </p>
-                                        </div>
-                                    </div>
 
-                                    <div style={{ marginTop: 16, textAlign: 'right' }}>
-                                        <button
-                                            className="pgh-btn pgh-btn-primary"
-                                            onClick={handleInstallRepo}
-                                            disabled={installing}
-                                        >
-                                            {installing ? <span className="pgh-spinner" /> : 'Confirm & Install Now'}
-                                        </button>
+                                        <div className="pgh-tree-list">
+                                            {detectedEntries.map((entry) => {
+                                                const isSelected = selectedTreePaths.includes(entry.repo_path);
+                                                const isThisInstalling = installing && installingPath === entry.repo_path;
+                                                return (
+                                                    <div
+                                                        key={entry.path}
+                                                        className={`pgh-tree-item ${isSelected ? 'selected' : ''}`}
+                                                    >
+                                                        <div className="pgh-tree-item-left">
+                                                            <input
+                                                                type="checkbox"
+                                                                className="pgh-tree-checkbox"
+                                                                checked={isSelected}
+                                                                disabled={!entry.valid || installing}
+                                                                onChange={() => toggleTreeSelection(entry.repo_path)}
+                                                            />
+                                                            <div style={{ minWidth: 0 }}>
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+                                                                    <strong style={{ color: 'var(--pgh-text)', fontSize: 14 }}>
+                                                                        {entry.manifest.name || entry.manifest.id}
+                                                                    </strong>
+                                                                    <span className="pgh-badge pgh-badge-muted">
+                                                                        v{entry.manifest.version || '1.0.0'}
+                                                                    </span>
+                                                                    <span className="pgh-badge pgh-badge-purple">
+                                                                        tree: {entry.repo_path || '/'}
+                                                                    </span>
+                                                                    {entry.same_source ? (
+                                                                        <span className="pgh-badge pgh-badge-green">Installed (This Tree)</span>
+                                                                    ) : entry.is_installed ? (
+                                                                        <span className="pgh-badge pgh-badge-amber">
+                                                                            ID Installed ({entry.installed_branch || 'local'}{entry.installed_repo_path ? `:${entry.installed_repo_path}` : ''})
+                                                                        </span>
+                                                                    ) : null}
+                                                                    {!entry.valid && (
+                                                                        <span className="pgh-badge pgh-badge-danger">Invalid ID</span>
+                                                                    )}
+                                                                </div>
+                                                                <p style={{ margin: 0, fontSize: 12, color: 'var(--pgh-text-muted)' }}>
+                                                                    {entry.manifest.description || 'No description in manifest.'}
+                                                                </p>
+                                                                <div style={{ marginTop: 4, fontSize: 11, color: 'var(--pgh-text-dim)' }}>
+                                                                    ID: <code>{entry.manifest.id}</code> &middot; Author: {entry.manifest.author || 'Unknown'} &middot; Path: <code>{entry.path}</code>
+                                                                </div>
+                                                                {entry.error && (
+                                                                    <div style={{ marginTop: 4, fontSize: 11, color: 'var(--pgh-danger)' }}>
+                                                                        {entry.error}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                        <button
+                                                            className="pgh-btn pgh-btn-primary pgh-btn-sm"
+                                                            disabled={!entry.valid || installing}
+                                                            onClick={() => handleInstallRepo(entry.repo_path, true)}
+                                                        >
+                                                            {isThisInstalling ? <span className="pgh-spinner" /> : (entry.same_source ? 'Reinstall' : 'Install')}
+                                                        </button>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </>
+                                ) : detectedEntries.length === 1 ? (
+                                    (() => {
+                                        const entry = detectedEntries[0];
+                                        return (
+                                            <div className="pgh-tracking-box" style={{ padding: 18 }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                                                    <h4 style={{ margin: 0, color: 'var(--pgh-text)', fontSize: 16 }}>
+                                                        {entry.manifest.name || 'Unnamed Extension'}
+                                                    </h4>
+                                                    <span className="pgh-badge pgh-badge-purple">
+                                                        tree: {entry.repo_path || '/'}
+                                                    </span>
+                                                    {entry.same_source && (
+                                                        <span className="pgh-badge pgh-badge-green">Already Installed</span>
+                                                    )}
+                                                </div>
+                                                <p style={{ margin: '0 0 12px 0', color: 'var(--pgh-text-muted)', fontSize: 13 }}>
+                                                    {entry.manifest.description || 'No description in manifest.'}
+                                                </p>
+
+                                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, fontSize: 12 }}>
+                                                    <div>
+                                                        <span style={{ color: 'var(--pgh-text-dim)' }}>Extension ID:</span>
+                                                        <p style={{ margin: '2px 0 0 0', fontWeight: 600, color: '#38bdf8' }}>
+                                                            {entry.manifest.id}
+                                                        </p>
+                                                    </div>
+                                                    <div>
+                                                        <span style={{ color: 'var(--pgh-text-dim)' }}>Version:</span>
+                                                        <p style={{ margin: '2px 0 0 0', fontWeight: 600, color: 'var(--pgh-text)' }}>
+                                                            v{entry.manifest.version || '1.0.0'}
+                                                        </p>
+                                                    </div>
+                                                    <div>
+                                                        <span style={{ color: 'var(--pgh-text-dim)' }}>Author:</span>
+                                                        <p style={{ margin: '2px 0 0 0', fontWeight: 600, color: 'var(--pgh-text)' }}>
+                                                            {entry.manifest.author || 'Unknown'}
+                                                        </p>
+                                                    </div>
+                                                    <div>
+                                                        <span style={{ color: 'var(--pgh-text-dim)' }}>Manifest Path:</span>
+                                                        <p style={{ margin: '2px 0 0 0', fontWeight: 600, color: 'var(--pgh-text)' }}>
+                                                            <code>{entry.path}</code>
+                                                        </p>
+                                                    </div>
+                                                </div>
+
+                                                {entry.error && (
+                                                    <p style={{ margin: '12px 0 0 0', color: 'var(--pgh-danger)', fontSize: 12 }}>
+                                                        {entry.error}
+                                                    </p>
+                                                )}
+
+                                                <div style={{ marginTop: 16, textAlign: 'right' }}>
+                                                    <button
+                                                        className="pgh-btn pgh-btn-primary"
+                                                        onClick={() => handleInstallRepo(entry.repo_path, false)}
+                                                        disabled={installing || !entry.valid}
+                                                    >
+                                                        {installing ? <span className="pgh-spinner" /> : (entry.same_source ? 'Reinstall Now' : 'Confirm & Install Now')}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })()
+                                ) : (
+                                    <div className="pgh-tracking-box" style={{ padding: 16, color: 'var(--pgh-danger)' }}>
+                                        {detectedData.detection?.error || 'No valid extension.json found in this repository/branch.'}
                                     </div>
-                                </div>
+                                )}
                             </div>
                         )}
                     </div>
@@ -1229,7 +1584,7 @@ export default function AdminGithubManagerScreen() {
                         <div className="pgh-card-header">
                             <div>
                                 <h3 className="pgh-card-title">Discover Extensions Across Your GitHub Account</h3>
-                                <p className="pgh-card-desc">Scan all repositories in your authenticated GitHub account to detect extensions and install them with one click.</p>
+                                <p className="pgh-card-desc">Scan all repositories in your account. Even if one extension from a repo is installed, you can browse and install additional trees or branches.</p>
                             </div>
                             <button
                                 className="pgh-btn pgh-btn-primary pgh-btn-sm"
@@ -1259,7 +1614,7 @@ export default function AdminGithubManagerScreen() {
                             </div>
                         ) : scannedRepos.length === 0 ? (
                             <div style={{ textAlign: 'center', padding: '40px' }}>
-                                <p className="pgh-subtitle">No repositories scanned yet. Click "Scan Account" above.</p>
+                                <p className="pgh-subtitle">No repositories scanned yet. Click &quot;Re-Scan Account&quot; above.</p>
                             </div>
                         ) : (
                             <div className="pgh-table-wrap">
@@ -1279,7 +1634,7 @@ export default function AdminGithubManagerScreen() {
                                             <tr key={r.id}>
                                                 <td>
                                                     <a
-                                                        href={r.html_url}
+                                                        href={safeExternalUrl(r.html_url)}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
                                                         className="pgh-repo-link"
@@ -1302,7 +1657,11 @@ export default function AdminGithubManagerScreen() {
                                                 </td>
                                                 <td>
                                                     {r.is_installed ? (
-                                                        <span className="pgh-badge pgh-badge-green">Installed</span>
+                                                        <span className="pgh-badge pgh-badge-green">
+                                                            {r.installed_count && r.installed_count > 1
+                                                                ? `${r.installed_count} Installed`
+                                                                : 'Installed'}
+                                                        </span>
                                                     ) : r.is_probable_extension ? (
                                                         <span className="pgh-badge pgh-badge-blue">Probable Extension</span>
                                                     ) : (
@@ -1310,25 +1669,28 @@ export default function AdminGithubManagerScreen() {
                                                     )}
                                                 </td>
                                                 <td style={{ textAlign: 'right' }}>
-                                                    {r.is_installed ? (
-                                                        <button
-                                                            className="pgh-btn pgh-btn-secondary pgh-btn-sm"
-                                                            onClick={() => setActiveTab('installed')}
-                                                        >
-                                                            Manage
-                                                        </button>
-                                                    ) : (
+                                                    <div style={{ display: 'inline-flex', gap: 6 }}>
+                                                        {r.is_installed && (
+                                                            <button
+                                                                className="pgh-btn pgh-btn-secondary pgh-btn-sm"
+                                                                onClick={() => setActiveTab('installed')}
+                                                            >
+                                                                Manage
+                                                            </button>
+                                                        )}
                                                         <button
                                                             className="pgh-btn pgh-btn-primary pgh-btn-sm"
                                                             onClick={() => {
                                                                 setInstallRepoInput(r.full_name);
                                                                 setInstallBranchInput(r.default_branch);
+                                                                setInstallPathInput('');
                                                                 setActiveTab('install');
+                                                                runDetectRepo(r.full_name, r.default_branch, '');
                                                             }}
                                                         >
-                                                            Install
+                                                            {r.is_installed ? 'Browse Trees' : 'Install / Inspect'}
                                                         </button>
-                                                    )}
+                                                    </div>
                                                 </td>
                                             </tr>
                                         ))}
@@ -1347,7 +1709,9 @@ export default function AdminGithubManagerScreen() {
                         <div className="pgh-card-header">
                             <div>
                                 <h3 className="pgh-card-title">Continuous Deployment Webhook</h3>
-                                <p className="pgh-card-desc">Trigger automatic updates whenever you push a new commit to your GitHub repository.</p>
+                                <p className="pgh-card-desc">
+                                    Trigger automatic updates on push with fail-closed HMAC SHA-256 verification and smart monorepo tree filtering.
+                                </p>
                             </div>
                         </div>
 
@@ -1367,43 +1731,59 @@ export default function AdminGithubManagerScreen() {
                                     {copiedWebhook ? 'Copied!' : 'Copy URL'}
                                 </button>
                             </div>
-                            <p className="pgh-input-hint">Publicly accessible endpoint that receives GitHub push webhooks.</p>
+                            <p className="pgh-input-hint">Publicly accessible HTTPS endpoint that receives GitHub push webhooks.</p>
                         </div>
 
                         <div className="pgh-form-group">
-                            <label className="pgh-label">Secret Token (HMAC SHA-256)</label>
+                            <label className="pgh-label">Secret Token (HMAC SHA-256, Encrypted at Rest)</label>
                             <div className="pgh-input-group">
                                 <input
-                                    type="text"
+                                    type={showWebhookSecret ? 'text' : 'password'}
                                     className="pgh-input"
                                     readOnly
                                     value={webhookSecret}
                                 />
                                 <button
                                     className="pgh-btn pgh-btn-secondary"
+                                    type="button"
+                                    onClick={() => setShowWebhookSecret(!showWebhookSecret)}
+                                >
+                                    {showWebhookSecret ? 'Hide' : 'Show'}
+                                </button>
+                                <button
+                                    className="pgh-btn pgh-btn-secondary"
                                     onClick={() => copyToClipboard(webhookSecret, 'secret')}
                                 >
                                     {copiedSecret ? 'Copied!' : 'Copy Secret'}
                                 </button>
+                                <button
+                                    className="pgh-btn pgh-btn-danger"
+                                    onClick={handleRegenerateSecret}
+                                    disabled={regeneratingSecret}
+                                >
+                                    {regeneratingSecret ? <span className="pgh-spinner" /> : 'Regenerate'}
+                                </button>
                             </div>
-                            <p className="pgh-input-hint">Paste this secret into your GitHub webhook configuration for cryptographic payload verification.</p>
+                            <p className="pgh-input-hint">
+                                Requests without a valid <code>X-Hub-Signature-256</code> header are strictly rejected (fail-closed).
+                            </p>
                         </div>
 
-                        {/* Setup Guide */}
                         <div style={{ marginTop: 24, paddingTop: 18, borderTop: '1px solid var(--pgh-border)' }}>
-                            <h4 style={{ margin: '0 0 12px 0', color: '#ffffff', fontSize: 14 }}>
-                                How to configure your GitHub Webhook in 60 seconds:
+                            <h4 style={{ margin: '0 0 12px 0', color: 'var(--pgh-text)', fontSize: 14 }}>
+                                How to configure your GitHub Webhook:
                             </h4>
-
                             <ol style={{ paddingLeft: 20, color: 'var(--pgh-text-muted)', fontSize: 13, lineHeight: 1.8, margin: 0 }}>
-                                <li>Open your extension repository on <strong>GitHub</strong>.</li>
-                                <li>Navigate to <strong>Settings</strong> → <strong>Webhooks</strong> → <strong>Add webhook</strong>.</li>
+                                <li>Open your extension repository (or monorepo) on <strong>GitHub</strong>.</li>
+                                <li>Navigate to <strong>Settings</strong> &rarr; <strong>Webhooks</strong> &rarr; <strong>Add webhook</strong>.</li>
                                 <li>Paste the <strong>Payload URL</strong> above into the Payload URL field.</li>
                                 <li>Set <strong>Content type</strong> to <code>application/json</code>.</li>
                                 <li>Paste the <strong>Secret Token</strong> into the Secret field.</li>
-                                <li>Under "Which events would you like to trigger this webhook?", select <strong>Just the push event</strong>.</li>
-                                <li>Ensure <strong>Active</strong> is checked, then click <strong>Add webhook</strong>.</li>
+                                <li>Select <strong>Just the push event</strong>, check <strong>Active</strong>, and click <strong>Add webhook</strong>.</li>
                             </ol>
+                            <p style={{ marginTop: 14, fontSize: 12, color: 'var(--pgh-text-dim)' }}>
+                                <strong>Multi-tree smart filtering:</strong> You only need one webhook per monorepo. When you push commits, only tracked extensions whose subdirectory tree (or branch) was touched are redeployed.
+                            </p>
                         </div>
                     </div>
                 </div>
@@ -1418,12 +1798,23 @@ export default function AdminGithubManagerScreen() {
                                 <h3 className="pgh-card-title">Deployment Audit Logs</h3>
                                 <p className="pgh-card-desc">Review past extension installations, updates, webhook triggers, and console traces.</p>
                             </div>
-                            <button
-                                className="pgh-btn pgh-btn-secondary pgh-btn-sm"
-                                onClick={fetchDashboard}
-                            >
-                                Refresh Logs
-                            </button>
+                            <div style={{ display: 'flex', gap: 8 }}>
+                                <button
+                                    className="pgh-btn pgh-btn-secondary pgh-btn-sm"
+                                    onClick={fetchDashboard}
+                                >
+                                    Refresh Logs
+                                </button>
+                                {recentLogs.length > 0 && (
+                                    <button
+                                        className="pgh-btn pgh-btn-danger pgh-btn-sm"
+                                        onClick={handleClearLogs}
+                                        disabled={clearingLogs}
+                                    >
+                                        {clearingLogs ? <span className="pgh-spinner" /> : 'Clear Logs'}
+                                    </button>
+                                )}
+                            </div>
                         </div>
 
                         {recentLogs.length === 0 ? (
@@ -1437,6 +1828,7 @@ export default function AdminGithubManagerScreen() {
                                         <tr>
                                             <th>Timestamp</th>
                                             <th>Extension</th>
+                                            <th>Source / Tree</th>
                                             <th>Commit</th>
                                             <th>Trigger</th>
                                             <th>Author</th>
@@ -1454,12 +1846,22 @@ export default function AdminGithubManagerScreen() {
                                                 <td style={{ fontWeight: 600, color: '#38bdf8' }}>
                                                     {log.extension_id}
                                                 </td>
+                                                <td style={{ fontSize: 12, color: 'var(--pgh-text-muted)' }}>
+                                                    {log.repo_name ? (
+                                                        <span>
+                                                            {log.branch || 'main'}
+                                                            {log.repo_path ? `:${log.repo_path}` : ''}
+                                                        </span>
+                                                    ) : (
+                                                        log.repo_path || '—'
+                                                    )}
+                                                </td>
                                                 <td>
                                                     <span className="pgh-commit-snippet">
                                                         {log.commit_hash ? log.commit_hash.substring(0, 7) : '—'}
                                                     </span>
                                                     <span style={{ fontSize: 11, color: 'var(--pgh-text-muted)', marginLeft: 6 }}>
-                                                        {log.commit_message ? log.commit_message.substring(0, 35) : ''}
+                                                        {log.commit_message ? log.commit_message.substring(0, 30) : ''}
                                                     </span>
                                                 </td>
                                                 <td>
@@ -1506,22 +1908,21 @@ export default function AdminGithubManagerScreen() {
                     <div className="pgh-card">
                         <div className="pgh-card-header">
                             <div>
-                                <h3 className="pgh-card-title">GitHub Authentication & Preferences</h3>
-                                <p className="pgh-card-desc">Configure your Personal Access Token to authorize access to private repositories, inspect extension files, and download releases.</p>
+                                <h3 className="pgh-card-title">GitHub Authentication &amp; Preferences</h3>
+                                <p className="pgh-card-desc">Your PAT and webhook secret are encrypted at rest using Laravel&apos;s application encryption key.</p>
                             </div>
                         </div>
 
-                        {/* Connected User Card */}
                         {githubUser && (
-                            <div className="pgh-tracking-box" style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20 }}>
+                            <div className="pgh-tracking-box" style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
                                 {githubUser.avatar_url && (
-                                    <img src={githubUser.avatar_url} alt={githubUser.login} style={{ width: 48, height: 48, borderRadius: '50%' }} />
+                                    <img src={safeExternalUrl(githubUser.avatar_url)} alt={githubUser.login} style={{ width: 48, height: 48, borderRadius: '50%' }} />
                                 )}
                                 <div style={{ flex: 1 }}>
-                                    <h4 style={{ margin: '0 0 2px 0', color: '#ffffff', fontSize: 16 }}>{githubUser.name || githubUser.login}</h4>
+                                    <h4 style={{ margin: '0 0 2px 0', color: 'var(--pgh-text)', fontSize: 16 }}>{githubUser.name || githubUser.login}</h4>
                                     <p style={{ margin: 0, color: 'var(--pgh-text-muted)', fontSize: 13 }}>@{githubUser.login}</p>
                                 </div>
-                                <div style={{ display: 'flex', gap: 12 }}>
+                                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                                     <span className="pgh-badge pgh-badge-muted">{githubUser.public_repos} Public Repos</span>
                                     <span className="pgh-badge pgh-badge-amber">{githubUser.total_private_repos} Private Repos</span>
                                 </div>
@@ -1553,9 +1954,19 @@ export default function AdminGithubManagerScreen() {
                                 >
                                     {verifyingPat ? <span className="pgh-spinner" /> : 'Verify Token'}
                                 </button>
+                                {githubConfigured && (
+                                    <button
+                                        className="pgh-btn pgh-btn-danger"
+                                        type="button"
+                                        onClick={handleClearPat}
+                                        disabled={clearingPat}
+                                    >
+                                        {clearingPat ? <span className="pgh-spinner" /> : 'Remove'}
+                                    </button>
+                                )}
                             </div>
                             <p className="pgh-input-hint">
-                                Supports both classic tokens (with <code>repo</code> scope) and fine-grained personal access tokens (with <code>Contents: Read</code> and <code>Metadata: Read</code>).
+                                Supports classic tokens (<code>repo</code> scope) and fine-grained PATs (<code>Contents: Read</code> and <code>Metadata: Read</code>).
                             </p>
                         </div>
 
@@ -1568,7 +1979,24 @@ export default function AdminGithubManagerScreen() {
                                 value={defaultBranchInput}
                                 onChange={(e) => setDefaultBranchInput(e.target.value)}
                             />
-                            <p className="pgh-input-hint">The default branch selected when tracking or installing new repositories.</p>
+                            <p className="pgh-input-hint">Fallback branch pre-filled when linking existing extensions.</p>
+                        </div>
+
+                        <div className="pgh-form-group">
+                            <label className="pgh-switch-wrap">
+                                <span className="pgh-switch">
+                                    <input
+                                        type="checkbox"
+                                        checked={autoBackup}
+                                        onChange={(e) => setAutoBackup(e.target.checked)}
+                                    />
+                                    <span className="pgh-slider" />
+                                </span>
+                                <span style={{ color: 'var(--pgh-text)', fontWeight: 600 }}>
+                                    Create backup snapshot before overwriting extensions
+                                </span>
+                            </label>
+                            <p className="pgh-input-hint">Saves up to the last 3 snapshots per extension in <code>storage/app/backups/extensions</code>.</p>
                         </div>
 
                         <div style={{ marginTop: 24, textAlign: 'right' }}>
@@ -1589,43 +2017,56 @@ export default function AdminGithubManagerScreen() {
                 <div className="pgh-modal-backdrop" onClick={() => setLinkModalOpen(false)}>
                     <div className="pgh-modal" onClick={(e) => e.stopPropagation()}>
                         <div className="pgh-modal-header">
-                            <h3 className="pgh-modal-title">Link '{linkTargetExt.name}' to GitHub</h3>
+                            <h3 className="pgh-modal-title">Link &apos;{linkTargetExt.name}&apos; to GitHub</h3>
                             <button className="pgh-modal-close" onClick={() => setLinkModalOpen(false)}>✕</button>
                         </div>
 
                         <div className="pgh-form-group">
-                            <label className="pgh-label">GitHub Repository (owner/repo)</label>
+                            <label className="pgh-label">GitHub Repository or Tree URL</label>
                             <input
                                 type="text"
                                 className="pgh-input"
-                                placeholder="e.g. Abh1jot/pteroext-mod-manager"
+                                placeholder="owner/repo or https://github.com/owner/repo/tree/main/subdir"
                                 value={linkRepoInput}
                                 onChange={(e) => setLinkRepoInput(e.target.value)}
                             />
                         </div>
 
-                        <div className="pgh-form-group">
-                            <label className="pgh-label">Branch</label>
-                            <input
-                                type="text"
-                                className="pgh-input"
-                                placeholder="main"
-                                value={linkBranchInput}
-                                onChange={(e) => setLinkBranchInput(e.target.value)}
-                            />
+                        <div className="pgh-form-grid">
+                            <div className="pgh-form-group">
+                                <label className="pgh-label">Branch (optional)</label>
+                                <input
+                                    type="text"
+                                    className="pgh-input"
+                                    placeholder="auto (default branch)"
+                                    value={linkBranchInput}
+                                    onChange={(e) => setLinkBranchInput(e.target.value)}
+                                />
+                            </div>
+
+                            <div className="pgh-form-group">
+                                <label className="pgh-label">Tree / Subdirectory Path (optional)</label>
+                                <input
+                                    type="text"
+                                    className="pgh-input"
+                                    placeholder="e.g. packages/my-ext"
+                                    value={linkPathInput}
+                                    onChange={(e) => setLinkPathInput(e.target.value)}
+                                />
+                            </div>
                         </div>
 
                         <div className="pgh-form-group">
                             <label className="pgh-switch-wrap">
-                                <label className="pgh-switch">
+                                <span className="pgh-switch">
                                     <input
                                         type="checkbox"
                                         checked={linkAutoDeploy}
                                         onChange={(e) => setLinkAutoDeploy(e.target.checked)}
                                     />
                                     <span className="pgh-slider" />
-                                </label>
-                                <span style={{ color: '#ffffff' }}>Enable Auto-Deploy on Push</span>
+                                </span>
+                                <span style={{ color: 'var(--pgh-text)' }}>Enable Auto-Deploy on Push</span>
                             </label>
                         </div>
 
