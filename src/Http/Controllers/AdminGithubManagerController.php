@@ -2,15 +2,16 @@
 
 namespace GithubManager\Http\Controllers;
 
-use Illuminate\Http\Request;
+use Exception;
+use GithubManager\Services\ExtensionDeployerService;
+use GithubManager\Services\GithubApiService;
+use GithubManager\Services\PanelExtensionsService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use GithubManager\Services\GithubApiService;
-use GithubManager\Services\ExtensionDeployerService;
-use GithubManager\Services\PanelExtensionsService;
-use Exception;
 
 class AdminGithubManagerController extends Controller
 {
@@ -34,11 +35,26 @@ class AdminGithubManagerController extends Controller
     protected function authorizeAdmin(Request $request): ?JsonResponse
     {
         $user = $request->user();
-        if (!$user || !$user->root_admin) {
+        if (!$user) {
+            return response()->json(['error' => 'Unauthenticated. Please sign in as a root administrator.'], 401);
+        }
+
+        if (!$user->root_admin) {
             return response()->json(['error' => 'Unauthorized. Root administrator privileges required.'], 403);
         }
 
         return null;
+    }
+
+    /**
+     * Apply no-store caching headers to sensitive admin responses.
+     */
+    protected function secureJson(array $payload, int $status = 200): JsonResponse
+    {
+        return response()->json($payload, $status, [
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Pragma' => 'no-cache',
+        ]);
     }
 
     /**
@@ -53,50 +69,54 @@ class AdminGithubManagerController extends Controller
         $pat = $this->github->getToken();
         $configured = !empty($pat);
         $userProfile = null;
+        $rateLimit = null;
 
         if ($configured) {
             $conn = $this->github->testConnection();
             if ($conn['success']) {
                 $userProfile = $conn['user'] ?? null;
+                $rateLimit = $conn['rate_limit'] ?? null;
             }
         }
 
-        // Webhook settings
-        $webhookSecretSetting = DB::table('ext_github_settings')->where('key', 'webhook_secret')->first();
-        $webhookSecret = $webhookSecretSetting->value ?? null;
+        // Webhook secret (stored encrypted at rest)
+        $webhookSecret = $this->github->getWebhookSecret();
         if (empty($webhookSecret)) {
-            $webhookSecret = Str::random(32);
-            DB::table('ext_github_settings')->updateOrInsert(
-                ['key' => 'webhook_secret'],
-                ['value' => $webhookSecret, 'created_at' => now(), 'updated_at' => now()]
-            );
+            $webhookSecret = Str::random(40);
+            $this->github->setSetting('webhook_secret', $webhookSecret, true);
         }
 
-        $webhookUrl = url('/api/public/extensions/github-manager/webhook');
+        $defaultBranch = $this->github->getSetting('default_branch', 'main', false) ?: 'main';
+        $autoBackupRaw = $this->github->getSetting('auto_backup', 'true', false);
+        $autoBackup = !in_array(strtolower((string) $autoBackupRaw), ['0', 'false', 'no', 'off'], true);
 
+        $webhookUrl = url('/api/public/extensions/github-manager/webhook');
         $extensions = $this->panelExtensions->getInstalledExtensions();
 
         $recentLogs = DB::table('ext_github_deploy_logs')
             ->orderBy('id', 'desc')
-            ->limit(20)
+            ->limit(30)
             ->get();
 
-        return response()->json([
+        return $this->secureJson([
             'github_configured' => $configured,
             'github_user' => $userProfile,
-            'masked_pat' => $configured ? (substr($pat, 0, 4) . '••••••••' . substr($pat, -4)) : '',
+            'rate_limit' => $rateLimit,
+            'masked_pat' => $this->github->maskSecret($pat),
+            'default_branch' => $defaultBranch,
+            'auto_backup' => $autoBackup,
             'webhook_url' => $webhookUrl,
             'webhook_secret' => $webhookSecret,
             'extensions' => $extensions,
             'recent_logs' => $recentLogs,
             'total_installed' => count($extensions),
-            'total_tracked' => count(array_filter($extensions, fn($e) => $e['is_tracked'])),
-            'updates_available' => count(array_filter($extensions, fn($e) => !empty($e['has_update']))),
+            'total_tracked' => count(array_filter($extensions, fn ($e) => $e['is_tracked'])),
+            'updates_available' => count(array_filter($extensions, fn ($e) => !empty($e['has_update']))),
         ]);
     }
 
     /**
-     * Save GitHub settings (PAT, Webhook Secret, Default Branch).
+     * Save GitHub settings (encrypted PAT, encrypted Webhook Secret, Default Branch, Auto Backup).
      */
     public function saveSettings(Request $request): JsonResponse
     {
@@ -105,35 +125,61 @@ class AdminGithubManagerController extends Controller
         }
 
         $validated = $request->validate([
-            'github_pat' => 'nullable|string',
-            'webhook_secret' => 'nullable|string',
-            'default_branch' => 'nullable|string',
+            'github_pat' => 'nullable|string|max:512',
+            'clear_pat' => 'nullable|boolean',
+            'webhook_secret' => 'nullable|string|min:16|max:256',
+            'default_branch' => 'nullable|string|max:128',
+            'auto_backup' => 'nullable|boolean',
         ]);
 
-        if (isset($validated['github_pat']) && !str_contains($validated['github_pat'], '••••')) {
-            DB::table('ext_github_settings')->updateOrInsert(
-                ['key' => 'github_pat'],
-                ['value' => trim($validated['github_pat']), 'updated_at' => now()]
-            );
-        }
+        try {
+            if (!empty($validated['clear_pat'])) {
+                $this->github->setSetting('github_pat', '', true);
+            } elseif (isset($validated['github_pat']) && trim($validated['github_pat']) !== '' && !str_contains($validated['github_pat'], '••••')) {
+                $this->github->setSetting('github_pat', trim($validated['github_pat']), true);
+            }
 
-        if (!empty($validated['webhook_secret'])) {
-            DB::table('ext_github_settings')->updateOrInsert(
-                ['key' => 'webhook_secret'],
-                ['value' => trim($validated['webhook_secret']), 'updated_at' => now()]
-            );
-        }
+            if (isset($validated['webhook_secret']) && trim($validated['webhook_secret']) !== '' && !str_contains($validated['webhook_secret'], '••••')) {
+                $this->github->setSetting('webhook_secret', trim($validated['webhook_secret']), true);
+            }
 
-        if (!empty($validated['default_branch'])) {
-            DB::table('ext_github_settings')->updateOrInsert(
-                ['key' => 'default_branch'],
-                ['value' => trim($validated['default_branch']), 'updated_at' => now()]
-            );
+            if (isset($validated['default_branch']) && trim($validated['default_branch']) !== '') {
+                $branch = $this->github->validateRef($validated['default_branch']);
+                $this->github->setSetting('default_branch', $branch, false);
+            }
+
+            if (array_key_exists('auto_backup', $validated) && $validated['auto_backup'] !== null) {
+                $this->github->setSetting('auto_backup', $validated['auto_backup'] ? 'true' : 'false', false);
+            }
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 422);
         }
 
         return response()->json([
             'success' => true,
-            'message' => 'GitHub integration settings saved successfully.',
+            'message' => 'GitHub integration settings saved securely.',
+        ]);
+    }
+
+    /**
+     * Generate and persist a new cryptographically secure webhook secret.
+     */
+    public function regenerateWebhookSecret(Request $request): JsonResponse
+    {
+        if ($authError = $this->authorizeAdmin($request)) {
+            return $authError;
+        }
+
+        $newSecret = Str::random(40);
+        $this->github->setSetting('webhook_secret', $newSecret, true);
+
+        return $this->secureJson([
+            'success' => true,
+            'webhook_secret' => $newSecret,
+            'message' => 'New webhook secret generated. Update your GitHub webhook settings to match.',
         ]);
     }
 
@@ -147,7 +193,7 @@ class AdminGithubManagerController extends Controller
         }
 
         $token = $request->input('github_pat');
-        if (str_contains((string)$token, '••••')) {
+        if (!is_string($token) || trim($token) === '' || str_contains($token, '••••')) {
             $token = null;
         }
 
@@ -157,7 +203,7 @@ class AdminGithubManagerController extends Controller
     }
 
     /**
-     * Auto-detect and preview an extension repository from GitHub before installing.
+     * Auto-detect and preview all extension(s) inside a GitHub repository / branch / tree path.
      */
     public function detectRepo(Request $request): JsonResponse
     {
@@ -166,22 +212,62 @@ class AdminGithubManagerController extends Controller
         }
 
         $request->validate([
-            'repo' => 'required|string',
-            'branch' => 'nullable|string',
+            'repo' => 'required|string|max:512',
+            'branch' => 'nullable|string|max:255',
+            'repo_path' => 'nullable|string|max:255',
         ]);
 
         try {
             $parsed = $this->github->parseRepo($request->input('repo'));
             $repoMeta = $this->github->getRepository($parsed['owner'], $parsed['repo']);
-            $branch = $request->input('branch') ?: ($repoMeta['default_branch'] ?? 'main');
+
+            $inputBranch = trim((string) $request->input('branch', ''));
+            $branch = $inputBranch !== ''
+                ? $this->github->validateRef($inputBranch)
+                : ($parsed['branch'] ?: ($repoMeta['default_branch'] ?? 'main'));
+
+            $inputPath = $request->input('repo_path');
+            $repoPath = ($inputPath !== null && trim((string) $inputPath) !== '')
+                ? ExtensionDeployerService::normalizeRepoPath((string) $inputPath)
+                : $parsed['repo_path'];
 
             $commit = $this->github->getLatestCommit($parsed['owner'], $parsed['repo'], $branch);
-            $detection = $this->github->detectExtension($parsed['owner'], $parsed['repo'], $branch);
+            $detection = $this->github->detectExtension($parsed['owner'], $parsed['repo'], $branch, $repoPath);
+            $branches = $this->github->listBranches($parsed['owner'], $parsed['repo']);
+
+            // Annotate each discovered extension with its local install / tracking status
+            $installed = $this->panelExtensions->getInstalledExtensions();
+            $installedById = [];
+            foreach ($installed as $ext) {
+                $installedById[$ext['id']] = $ext;
+            }
+
+            if (!empty($detection['extensions']) && is_array($detection['extensions'])) {
+                foreach ($detection['extensions'] as &$item) {
+                    $extId = $item['manifest']['id'] ?? null;
+                    $existing = $extId ? ($installedById[$extId] ?? null) : null;
+                    $item['is_installed'] = (bool) $existing;
+                    $item['installed_version'] = $existing['version'] ?? null;
+                    $item['installed_repo_name'] = $existing['repo_name'] ?? null;
+                    $item['installed_branch'] = $existing['branch'] ?? null;
+                    $item['installed_repo_path'] = $existing['repo_path'] ?? '';
+                    $item['same_source'] = (
+                        $existing !== null
+                        && !empty($existing['repo_name'])
+                        && strtolower($existing['repo_name']) === strtolower($parsed['full_name'])
+                        && ($existing['branch'] ?? '') === $branch
+                        && ($existing['repo_path'] ?? '') === ($item['repo_path'] ?? '')
+                    );
+                }
+                unset($item);
+            }
 
             return response()->json([
                 'success' => true,
                 'repo' => $repoMeta,
                 'branch' => $branch,
+                'repo_path' => $repoPath,
+                'branches' => $branches,
                 'commit' => $commit,
                 'detection' => $detection,
             ]);
@@ -194,7 +280,7 @@ class AdminGithubManagerController extends Controller
     }
 
     /**
-     * Install an extension directly from a GitHub repository.
+     * Install an extension directly from a GitHub repository, branch, and optional tree path.
      */
     public function installRepo(Request $request): JsonResponse
     {
@@ -203,21 +289,26 @@ class AdminGithubManagerController extends Controller
         }
 
         $request->validate([
-            'repo' => 'required|string',
-            'branch' => 'nullable|string',
+            'repo' => 'required|string|max:512',
+            'branch' => 'nullable|string|max:255',
+            'repo_path' => 'nullable|string|max:255',
             'auto_deploy' => 'nullable|boolean',
         ]);
 
         try {
             $parsed = $this->github->parseRepo($request->input('repo'));
-            $branch = $request->input('branch', 'main');
             $autoDeploy = $request->boolean('auto_deploy', true);
 
-            // Fetch repo to confirm branch
             $repoMeta = $this->github->getRepository($parsed['owner'], $parsed['repo']);
-            if (empty($branch)) {
-                $branch = $repoMeta['default_branch'] ?? 'main';
-            }
+            $inputBranch = trim((string) $request->input('branch', ''));
+            $branch = $inputBranch !== ''
+                ? $this->github->validateRef($inputBranch)
+                : ($parsed['branch'] ?: ($repoMeta['default_branch'] ?? 'main'));
+
+            $inputPath = $request->input('repo_path');
+            $repoPath = ($inputPath !== null && trim((string) $inputPath) !== '')
+                ? ExtensionDeployerService::normalizeRepoPath((string) $inputPath)
+                : $parsed['repo_path'];
 
             $commit = $this->github->getLatestCommit($parsed['owner'], $parsed['repo'], $branch);
 
@@ -226,13 +317,13 @@ class AdminGithubManagerController extends Controller
                 $parsed['repo'],
                 $branch,
                 'manual_install',
-                $commit
+                $commit,
+                $repoPath
             );
 
-            // Update auto deploy preference
-            DB::table('ext_github_repos')->where('extension_id', $result['extension_id'])->update([
+            DB::table('ext_github_repos')->where('id', $result['tracked_id'])->update([
                 'auto_deploy' => $autoDeploy,
-                'is_private' => (bool)($repoMeta['private'] ?? false),
+                'is_private' => (bool) ($repoMeta['private'] ?? false),
             ]);
 
             return response()->json([
@@ -246,6 +337,90 @@ class AdminGithubManagerController extends Controller
                 'error' => $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Install multiple extensions from different subdirectory trees in the same repository/branch.
+     */
+    public function installBatch(Request $request): JsonResponse
+    {
+        if ($authError = $this->authorizeAdmin($request)) {
+            return $authError;
+        }
+
+        $validated = $request->validate([
+            'repo' => 'required|string|max:512',
+            'branch' => 'nullable|string|max:255',
+            'auto_deploy' => 'nullable|boolean',
+            'paths' => 'required|array|min:1|max:50',
+            'paths.*' => 'nullable|string|max:255',
+        ]);
+
+        try {
+            $parsed = $this->github->parseRepo($validated['repo']);
+            $autoDeploy = $request->boolean('auto_deploy', true);
+            $repoMeta = $this->github->getRepository($parsed['owner'], $parsed['repo']);
+
+            $inputBranch = trim((string) ($validated['branch'] ?? ''));
+            $branch = $inputBranch !== ''
+                ? $this->github->validateRef($inputBranch)
+                : ($parsed['branch'] ?: ($repoMeta['default_branch'] ?? 'main'));
+
+            $commit = $this->github->getLatestCommit($parsed['owner'], $parsed['repo'], $branch);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 422);
+        }
+
+        $installed = [];
+        $failed = [];
+        $seenPaths = [];
+
+        foreach ($validated['paths'] as $rawPath) {
+            try {
+                $repoPath = ExtensionDeployerService::normalizeRepoPath($rawPath ?? '');
+                if (in_array($repoPath, $seenPaths, true)) {
+                    continue;
+                }
+                $seenPaths[] = $repoPath;
+
+                $result = $this->deployer->deploy(
+                    $parsed['owner'],
+                    $parsed['repo'],
+                    $branch,
+                    'manual_install',
+                    $commit,
+                    $repoPath
+                );
+
+                DB::table('ext_github_repos')->where('id', $result['tracked_id'])->update([
+                    'auto_deploy' => $autoDeploy,
+                    'is_private' => (bool) ($repoMeta['private'] ?? false),
+                ]);
+
+                $installed[] = $result;
+            } catch (Exception $e) {
+                $failed[] = [
+                    'repo_path' => (string) ($rawPath ?? ''),
+                    'error' => $e->getMessage(),
+                ];
+            }
+        }
+
+        return response()->json([
+            'success' => count($failed) === 0,
+            'message' => sprintf(
+                'Installed %d of %d selected extension(s) from %s@%s.',
+                count($installed),
+                count($installed) + count($failed),
+                $parsed['full_name'],
+                $branch
+            ),
+            'installed' => $installed,
+            'failed' => $failed,
+        ]);
     }
 
     /**
@@ -265,12 +440,16 @@ class AdminGithubManagerController extends Controller
         try {
             $parsed = $this->github->parseRepo($tracked->repo_name);
             $branch = $tracked->branch ?: 'main';
+            $repoPath = (string) ($tracked->repo_path ?? '');
 
             $result = $this->deployer->deploy(
                 $parsed['owner'],
                 $parsed['repo'],
                 $branch,
-                'manual_update'
+                'manual_update',
+                null,
+                $repoPath,
+                (int) $tracked->id
             );
 
             return response()->json([
@@ -295,15 +474,23 @@ class AdminGithubManagerController extends Controller
             return $authError;
         }
 
-        // Optional list of specific tracked IDs to update
         $targetIds = $request->input('ids');
         $query = DB::table('ext_github_repos');
         if (!empty($targetIds) && is_array($targetIds)) {
             $query->whereIn('id', array_map('intval', $targetIds));
         } else {
-            // By default, update all that have an update available
-            $query->where('status', 'update_available')
-                  ->orWhereRaw('current_commit != latest_commit');
+            $query->where(function ($q) {
+                $q->where('status', 'update_available')
+                    ->orWhere(function ($q2) {
+                        $q2->whereNotNull('latest_commit')
+                            ->where('latest_commit', '!=', '')
+                            ->where(function ($q3) {
+                                $q3->whereNull('current_commit')
+                                    ->orWhere('current_commit', '=', '')
+                                    ->orWhereColumn('current_commit', '!=', 'latest_commit');
+                            });
+                    });
+            });
         }
 
         $pending = $query->get();
@@ -324,18 +511,23 @@ class AdminGithubManagerController extends Controller
             try {
                 $parsed = $this->github->parseRepo($tracked->repo_name);
                 $branch = $tracked->branch ?: 'main';
+                $repoPath = (string) ($tracked->repo_path ?? '');
 
                 $result = $this->deployer->deploy(
                     $parsed['owner'],
                     $parsed['repo'],
                     $branch,
-                    'batch_update'
+                    'batch_update',
+                    null,
+                    $repoPath,
+                    (int) $tracked->id
                 );
 
                 $updated[] = [
                     'id' => $tracked->id,
                     'extension_id' => $result['extension_id'],
                     'extension_name' => $result['extension_name'],
+                    'repo_path' => $result['repo_path'],
                     'version' => $result['version'] ?? '',
                     'commit' => substr($result['commit'] ?? '', 0, 7),
                 ];
@@ -349,13 +541,13 @@ class AdminGithubManagerController extends Controller
             }
         }
 
-        // Final application cache refresh after entire batch
         try {
-            \Illuminate\Support\Facades\Artisan::call('view:clear');
-            \Illuminate\Support\Facades\Artisan::call('cache:clear');
-            \Illuminate\Support\Facades\Artisan::call('route:clear');
-            \Illuminate\Support\Facades\Artisan::call('config:clear');
-        } catch (\Throwable $e) {}
+            Artisan::call('view:clear');
+            Artisan::call('cache:clear');
+            Artisan::call('route:clear');
+            Artisan::call('config:clear');
+        } catch (\Throwable $e) {
+        }
 
         return response()->json([
             'success' => count($failed) === 0,
@@ -373,6 +565,7 @@ class AdminGithubManagerController extends Controller
 
     /**
      * Check for updates across all tracked repositories.
+     * Caches latest commit per repo+branch within a request to avoid redundant GitHub API calls on monorepos.
      */
     public function checkAllUpdates(Request $request): JsonResponse
     {
@@ -383,15 +576,22 @@ class AdminGithubManagerController extends Controller
         $trackedList = DB::table('ext_github_repos')->get();
         $updatesFound = 0;
         $errors = [];
+        $commitCache = [];
 
         foreach ($trackedList as $tracked) {
             try {
                 $parsed = $this->github->parseRepo($tracked->repo_name);
                 $branch = $tracked->branch ?: 'main';
+                $cacheKey = strtolower($parsed['full_name']) . '|' . $branch;
 
-                $commit = $this->github->getLatestCommit($parsed['owner'], $parsed['repo'], $branch);
+                if (!isset($commitCache[$cacheKey])) {
+                    $commitCache[$cacheKey] = $this->github->getLatestCommit($parsed['owner'], $parsed['repo'], $branch);
+                }
+                $commit = $commitCache[$cacheKey];
 
-                $status = ($tracked->current_commit === $commit['sha']) ? 'synced' : 'update_available';
+                $status = (!empty($tracked->current_commit) && $tracked->current_commit === $commit['sha'])
+                    ? 'synced'
+                    : 'update_available';
                 if ($status === 'update_available') {
                     $updatesFound++;
                 }
@@ -423,7 +623,7 @@ class AdminGithubManagerController extends Controller
     }
 
     /**
-     * Link an already installed panel extension to a GitHub repository.
+     * Link an already installed panel extension to a GitHub repository, branch, and optional tree path.
      */
     public function linkExisting(Request $request): JsonResponse
     {
@@ -432,25 +632,45 @@ class AdminGithubManagerController extends Controller
         }
 
         $request->validate([
-            'extension_id' => 'required|string',
-            'repo' => 'required|string',
-            'branch' => 'nullable|string',
+            'extension_id' => 'required|string|max:48',
+            'repo' => 'required|string|max:512',
+            'branch' => 'nullable|string|max:255',
+            'repo_path' => 'nullable|string|max:255',
             'auto_deploy' => 'nullable|boolean',
         ]);
 
         try {
-            $extensionId = $request->input('extension_id');
+            $extensionId = ExtensionDeployerService::validateExtensionId($request->input('extension_id'));
             $parsed = $this->github->parseRepo($request->input('repo'));
             $repoMeta = $this->github->getRepository($parsed['owner'], $parsed['repo']);
-            $branch = $request->input('branch') ?: ($repoMeta['default_branch'] ?? 'main');
+
+            $inputBranch = trim((string) $request->input('branch', ''));
+            $branch = $inputBranch !== ''
+                ? $this->github->validateRef($inputBranch)
+                : ($parsed['branch'] ?: ($repoMeta['default_branch'] ?? 'main'));
+
+            $inputPath = $request->input('repo_path');
+            $repoPath = ($inputPath !== null && trim((string) $inputPath) !== '')
+                ? ExtensionDeployerService::normalizeRepoPath((string) $inputPath)
+                : $parsed['repo_path'];
+
             $commit = $this->github->getLatestCommit($parsed['owner'], $parsed['repo'], $branch);
 
+            // Preserve existing extension display name from local manifest when available
+            $extensionName = $repoMeta['name'] ?? $extensionId;
             $extensionsRoot = $this->deployer->getExtensionsDirectory();
             $installedPath = $extensionsRoot . DIRECTORY_SEPARATOR . $extensionId;
+            $localManifest = $installedPath . DIRECTORY_SEPARATOR . 'extension.json';
+            if (is_file($localManifest)) {
+                $manifestData = json_decode((string) file_get_contents($localManifest), true);
+                if (is_array($manifestData) && !empty($manifestData['name'])) {
+                    $extensionName = (string) $manifestData['name'];
+                }
+            }
 
             $record = [
                 'extension_id' => $extensionId,
-                'extension_name' => $repoMeta['name'] ?? $extensionId,
+                'extension_name' => $extensionName,
                 'repo_name' => $parsed['full_name'],
                 'branch' => $branch,
                 'installed_path' => $installedPath,
@@ -459,21 +679,30 @@ class AdminGithubManagerController extends Controller
                 'latest_commit' => $commit['sha'] ?? '',
                 'latest_commit_message' => $commit['message'] ?? '',
                 'latest_commit_author' => $commit['author'] ?? '',
-                'is_private' => (bool)($repoMeta['private'] ?? false),
+                'is_private' => (bool) ($repoMeta['private'] ?? false),
                 'auto_deploy' => $request->boolean('auto_deploy', true),
                 'status' => 'synced',
                 'last_sync_at' => now(),
+                'last_error' => null,
                 'updated_at' => now(),
             ];
+            if ($this->deployer->hasRepoPathColumn()) {
+                $record['repo_path'] = $repoPath;
+            }
 
-            DB::table('ext_github_repos')->updateOrInsert(
-                ['extension_id' => $extensionId],
-                array_merge($record, ['created_at' => now()])
-            );
+            $exists = DB::table('ext_github_repos')->where('extension_id', $extensionId)->exists();
+            if ($exists) {
+                DB::table('ext_github_repos')->where('extension_id', $extensionId)->update($record);
+            } else {
+                $record['created_at'] = now();
+                DB::table('ext_github_repos')->insert($record);
+            }
+
+            $suffix = $repoPath !== '' ? " (tree: {$repoPath})" : '';
 
             return response()->json([
                 'success' => true,
-                'message' => "Extension '{$extensionId}' linked to GitHub repository {$parsed['full_name']} successfully!",
+                'message' => "Extension '{$extensionId}' linked to {$parsed['full_name']}@{$branch}{$suffix} successfully!",
             ]);
         } catch (Exception $e) {
             return response()->json([
@@ -492,7 +721,10 @@ class AdminGithubManagerController extends Controller
             return $authError;
         }
 
-        DB::table('ext_github_repos')->where('id', $id)->delete();
+        $deleted = DB::table('ext_github_repos')->where('id', $id)->delete();
+        if (!$deleted) {
+            return response()->json(['error' => 'Tracked extension record not found.'], 404);
+        }
 
         return response()->json([
             'success' => true,
@@ -529,6 +761,7 @@ class AdminGithubManagerController extends Controller
 
     /**
      * Scan user's GitHub account repositories to discover extension candidates.
+     * Supports multiple installed extensions per repository (multi-tree monorepos & multi-branch repos).
      */
     public function scanGithub(Request $request): JsonResponse
     {
@@ -537,27 +770,36 @@ class AdminGithubManagerController extends Controller
         }
 
         try {
-            $page = (int)$request->input('page', 1);
+            $page = max(1, (int) $request->input('page', 1));
             $repos = $this->github->scanUserRepositories($page, 60);
 
-            // Cross-reference with installed extensions
             $installed = $this->panelExtensions->getInstalledExtensions();
             $installedMap = [];
             foreach ($installed as $ext) {
                 if (!empty($ext['repo_name'])) {
-                    $installedMap[strtolower($ext['repo_name'])] = $ext;
+                    $key = strtolower($ext['repo_name']);
+                    $installedMap[$key][] = [
+                        'id' => $ext['id'],
+                        'name' => $ext['name'],
+                        'branch' => $ext['branch'] ?? 'main',
+                        'repo_path' => $ext['repo_path'] ?? '',
+                    ];
                 }
             }
 
             foreach ($repos as &$r) {
-                $match = $installedMap[strtolower($r['full_name'])] ?? null;
-                $r['is_installed'] = (bool)$match;
-                $r['installed_extension_id'] = $match['id'] ?? null;
+                $matches = $installedMap[strtolower($r['full_name'])] ?? [];
+                $r['is_installed'] = count($matches) > 0;
+                $r['installed_count'] = count($matches);
+                $r['installed_extensions'] = $matches;
+                $r['installed_extension_id'] = $matches[0]['id'] ?? null;
             }
+            unset($r);
 
             return response()->json([
                 'success' => true,
                 'repositories' => $repos,
+                'page' => $page,
             ]);
         } catch (Exception $e) {
             return response()->json([
@@ -592,7 +834,7 @@ class AdminGithubManagerController extends Controller
             return $authError;
         }
 
-        DB::table('ext_github_deploy_logs')->truncate();
+        DB::table('ext_github_deploy_logs')->delete();
 
         return response()->json([
             'success' => true,
@@ -609,13 +851,22 @@ class AdminGithubManagerController extends Controller
             return $authError;
         }
 
-        $enable = (bool) $request->input('enabled', true);
+        try {
+            $id = ExtensionDeployerService::validateExtensionId($id);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 422);
+        }
+
+        $enable = $request->boolean('enabled', true);
         $extensionsRoot = $this->deployer->getExtensionsDirectory();
         $targetDir = $extensionsRoot . DIRECTORY_SEPARATOR . $id;
 
         $output = [];
         $logger = function (string $msg) use (&$output) {
-            $output[] = "[" . date('H:i:s') . "] " . $msg;
+            $output[] = '[' . date('H:i:s') . '] ' . $msg;
         };
 
         try {
@@ -629,13 +880,13 @@ class AdminGithubManagerController extends Controller
                 'success' => true,
                 'extension_id' => $id,
                 'is_enabled' => $enable,
-                'message' => "Extension '{$id}' successfully " . ($enable ? 'enabled' : 'disabled') . ".",
+                'message' => "Extension '{$id}' successfully " . ($enable ? 'enabled' : 'disabled') . '.',
                 'output' => $output,
             ]);
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'error' => "Failed to toggle extension: " . $e->getMessage(),
+                'error' => 'Failed to toggle extension: ' . $e->getMessage(),
                 'output' => $output,
             ], 500);
         }

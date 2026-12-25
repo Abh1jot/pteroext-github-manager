@@ -2,9 +2,10 @@
 
 namespace GithubManager\Services;
 
+use Exception;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Exception;
+use Illuminate\Support\Facades\Schema;
 
 class PanelExtensionsService
 {
@@ -31,7 +32,7 @@ class PanelExtensionsService
                 if (File::exists($manifestFile)) {
                     $manifest = json_decode(File::get($manifestFile), true);
                     if (is_array($manifest) && !empty($manifest['id'])) {
-                        $id = $manifest['id'];
+                        $id = (string) $manifest['id'];
                         $extensions[$id] = [
                             'id' => $id,
                             'name' => $manifest['name'] ?? $id,
@@ -57,7 +58,7 @@ class PanelExtensionsService
                     if (File::exists($manifestFile)) {
                         $manifest = json_decode(File::get($manifestFile), true);
                         if (is_array($manifest) && !empty($manifest['id'])) {
-                            $id = $manifest['id'];
+                            $id = (string) $manifest['id'];
                             if (!isset($extensions[$id])) {
                                 $extensions[$id] = [
                                     'id' => $id,
@@ -90,10 +91,9 @@ class PanelExtensionsService
         $result = [];
         foreach ($extensions as $id => $ext) {
             $tracked = $trackedRepos[$id] ?? null;
-
             $hasUpdate = false;
-            if ($tracked && !empty($tracked->current_commit) && !empty($tracked->latest_commit)) {
-                $hasUpdate = ($tracked->current_commit !== $tracked->latest_commit);
+            if ($tracked && !empty($tracked->latest_commit)) {
+                $hasUpdate = empty($tracked->current_commit) || ($tracked->current_commit !== $tracked->latest_commit);
             }
 
             $result[] = [
@@ -104,17 +104,18 @@ class PanelExtensionsService
                 'author' => $ext['author'],
                 'icon' => $ext['icon'],
                 'installed_path' => $ext['installed_path'],
-                'is_tracked' => (bool)$tracked,
+                'is_tracked' => (bool) $tracked,
                 'repo_id' => $tracked->id ?? null,
                 'repo_name' => $tracked->repo_name ?? null,
                 'branch' => $tracked->branch ?? 'main',
+                'repo_path' => $tracked->repo_path ?? '',
                 'current_commit' => $tracked->current_commit ?? null,
                 'current_commit_message' => $tracked->current_commit_message ?? null,
                 'latest_commit' => $tracked->latest_commit ?? null,
                 'latest_commit_message' => $tracked->latest_commit_message ?? null,
                 'latest_commit_author' => $tracked->latest_commit_author ?? null,
-                'is_private' => (bool)($tracked->is_private ?? false),
-                'auto_deploy' => (bool)($tracked->auto_deploy ?? false),
+                'is_private' => (bool) ($tracked->is_private ?? false),
+                'auto_deploy' => (bool) ($tracked->auto_deploy ?? false),
                 'status' => $tracked->status ?? 'idle',
                 'has_update' => $hasUpdate,
                 'is_enabled' => $this->isExtensionEnabled($ext['id']),
@@ -124,9 +125,12 @@ class PanelExtensionsService
             ];
         }
 
-        // Also add any tracked repos that might not be detected on disk yet (e.g. pending install)
+        // 4. Add any tracked repos not detected on disk yet (e.g. pending install)
         foreach ($trackedRepos as $id => $tracked) {
             if (!isset($extensions[$id])) {
+                $hasUpdate = !empty($tracked->latest_commit)
+                    && (empty($tracked->current_commit) || $tracked->current_commit !== $tracked->latest_commit);
+
                 $result[] = [
                     'id' => $id,
                     'name' => $tracked->extension_name ?: $id,
@@ -139,15 +143,16 @@ class PanelExtensionsService
                     'repo_id' => $tracked->id,
                     'repo_name' => $tracked->repo_name,
                     'branch' => $tracked->branch,
+                    'repo_path' => $tracked->repo_path ?? '',
                     'current_commit' => $tracked->current_commit,
                     'current_commit_message' => $tracked->current_commit_message,
                     'latest_commit' => $tracked->latest_commit,
                     'latest_commit_message' => $tracked->latest_commit_message,
                     'latest_commit_author' => $tracked->latest_commit_author,
-                    'is_private' => (bool)$tracked->is_private,
-                    'auto_deploy' => (bool)$tracked->auto_deploy,
+                    'is_private' => (bool) $tracked->is_private,
+                    'auto_deploy' => (bool) $tracked->auto_deploy,
                     'status' => $tracked->status,
-                    'has_update' => (!empty($tracked->current_commit) && !empty($tracked->latest_commit) && $tracked->current_commit !== $tracked->latest_commit),
+                    'has_update' => $hasUpdate,
                     'is_enabled' => $this->isExtensionEnabled($id),
                     'last_deploy_at' => $tracked->last_deploy_at,
                     'last_sync_at' => $tracked->last_sync_at,
@@ -170,40 +175,45 @@ class PanelExtensionsService
                 $manager = app('extensions');
                 if (method_exists($manager, 'get')) {
                     $ext = $manager->get($id);
-                    if ($ext) {
-                        if (method_exists($ext, 'isEnabled')) {
-                            return (bool)$ext->isEnabled();
-                        }
+                    if ($ext && method_exists($ext, 'isEnabled')) {
+                        return (bool) $ext->isEnabled();
                     }
                 }
-            } catch (\Throwable $e) {}
+            } catch (\Throwable $e) {
+            }
         }
 
-        // 2. Check 'extensions' database table
-        if (\Illuminate\Support\Facades\Schema::hasTable('extensions')) {
+        // 2. Check 'extensions' database table (prefer official 'identifier' column, NOT auto-increment 'id')
+        if (Schema::hasTable('extensions')) {
             try {
-                $cols = \Illuminate\Support\Facades\Schema::getColumnListing('extensions');
-                $idCol = in_array('id', $cols) ? 'id' : (in_array('extension_id', $cols) ? 'extension_id' : 'key');
+                $cols = Schema::getColumnListing('extensions');
+                $idCol = in_array('identifier', $cols, true)
+                    ? 'identifier'
+                    : (in_array('extension_id', $cols, true)
+                        ? 'extension_id'
+                        : (in_array('key', $cols, true) ? 'key' : 'id'));
                 $row = DB::table('extensions')->where($idCol, $id)->first();
                 if ($row) {
                     if (isset($row->enabled)) {
-                        return (bool)$row->enabled;
+                        return (bool) $row->enabled;
                     }
                     if (isset($row->status)) {
-                        return strtolower((string)$row->status) === 'enabled';
+                        return strtolower((string) $row->status) === 'enabled';
                     }
                 }
-            } catch (\Throwable $e) {}
+            } catch (\Throwable $e) {
+            }
         }
 
         // 3. Check 'settings' database table
-        if (\Illuminate\Support\Facades\Schema::hasTable('settings')) {
+        if (Schema::hasTable('settings')) {
             try {
                 $setting = DB::table('settings')->where('key', "extension:{$id}:enabled")->first();
                 if ($setting) {
-                    return in_array(strtolower((string)$setting->value), ['true', '1', 'yes']);
+                    return in_array(strtolower((string) $setting->value), ['true', '1', 'yes'], true);
                 }
-            } catch (\Throwable $e) {}
+            } catch (\Throwable $e) {
+            }
         }
 
         // Default to true if files are present
