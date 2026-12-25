@@ -5,9 +5,11 @@ use GithubManager\Http\Controllers\AdminGithubManagerController;
 
 Route::get('/dashboard', [AdminGithubManagerController::class, 'getDashboard']);
 Route::post('/settings', [AdminGithubManagerController::class, 'saveSettings']);
+Route::post('/regenerate-webhook-secret', [AdminGithubManagerController::class, 'regenerateWebhookSecret']);
 Route::post('/test-connection', [AdminGithubManagerController::class, 'testConnection']);
 Route::post('/detect-repo', [AdminGithubManagerController::class, 'detectRepo']);
 Route::post('/install-repo', [AdminGithubManagerController::class, 'installRepo']);
+Route::post('/install-batch', [AdminGithubManagerController::class, 'installBatch']);
 Route::post('/update-repo/{id}', [AdminGithubManagerController::class, 'updateRepo']);
 Route::post('/update-all', [AdminGithubManagerController::class, 'updateAll']);
 Route::post('/check-updates', [AdminGithubManagerController::class, 'checkAllUpdates']);
